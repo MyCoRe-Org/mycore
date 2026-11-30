@@ -189,18 +189,20 @@ public class MCREnricher {
     }
 
     private MCRTransactionableCallable<Boolean> createLimitedCall(MCRDataSourceCall dataSourceCall) {
-        return new MCRTransactionableCallable<>(() -> {
-            if (DATASOURCE_CALL_SEMAPHORE == null) {
-                return dataSourceCall.call();
+        if (DATASOURCE_CALL_SEMAPHORE == null) {
+            return new MCRTransactionableCallable<>(dataSourceCall);
+        }
+        return new MCRTransactionableCallable<>(dataSourceCall) {
+            @Override
+            public Boolean call() throws Exception {
+                DATASOURCE_CALL_SEMAPHORE.acquire();
+                try {
+                    return super.call();
+                } finally {
+                    DATASOURCE_CALL_SEMAPHORE.release();
+                }
             }
-
-            DATASOURCE_CALL_SEMAPHORE.acquire();
-            try {
-                return dataSourceCall.call();
-            } finally {
-                DATASOURCE_CALL_SEMAPHORE.release();
-            }
-        });
+        };
     }
 
     private void mergeExternalData(Element publication) {
