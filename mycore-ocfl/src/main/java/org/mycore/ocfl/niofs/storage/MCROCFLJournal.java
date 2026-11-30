@@ -30,6 +30,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Collection;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -167,6 +168,10 @@ public class MCROCFLJournal<E> implements Closeable {
     /**
      * Compacts the journal by writing the complete current state as a new, clean journal
      * and atomically replacing the old one. This is a safe, thread-safe operation.
+     * <p>
+     * The new journal is written to a temporary file with a unique name, so several processes compacting at the same
+     * time do not write into the same file. If the compaction fails, the temporary file is deleted and the writer is
+     * reopened, so the journal stays usable.
      *
      * @param snapshotter A supplier that provides a complete collection of all entries representing
      *                    the current state of the application. The order of entries in the collection
@@ -174,25 +179,34 @@ public class MCROCFLJournal<E> implements Closeable {
      * @throws IOException if an I/O error occurs during the compaction process.
      */
     public synchronized void compact(JournalEntry.StateSnapshotter<E> snapshotter) throws IOException {
-        Path tempJournalFile = journalFile.resolveSibling(journalFile.getFileName() + ".tmp");
-
         // 1. Get the full current state from the client
         Collection<E> currentState = snapshotter.get();
 
-        // 2. Write the full state to a temporary file
-        try (BufferedWriter tempWriter = Files.newBufferedWriter(tempJournalFile, StandardCharsets.UTF_8)) {
-            for (E entry : currentState) {
-                tempWriter.write(serializer.apply(entry));
-                tempWriter.newLine();
+        // The temporary file is created with the default permissions, because after the move they apply to the
+        // journal, and other processes may need to append to it.
+        Path tempJournalFile = journalFile.resolveSibling(journalFile.getFileName() + "." + UUID.randomUUID() + ".tmp");
+        try {
+            // 2. Write the full state to the temporary file
+            try (BufferedWriter tempWriter = Files.newBufferedWriter(tempJournalFile, StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                for (E entry : currentState) {
+                    tempWriter.write(serializer.apply(entry));
+                    tempWriter.newLine();
+                }
+            }
+
+            // 3. Atomically replace the old journal with the new one. The writer is closed first, because some
+            // file systems do not allow replacing an open file.
+            this.close();
+            Files.move(tempJournalFile, journalFile, StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            // 4. Re-open the writer, on the compacted journal or, if the compaction failed, on the old one
+            Files.deleteIfExists(tempJournalFile);
+            if (journalWriter == null) {
+                openWriter();
             }
         }
-
-        // 3. Atomically replace the old journal with the new one
-        Files.move(tempJournalFile, journalFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-
-        // 4. Re-open the writer on the new, compacted journal file
-        this.close();
-        openWriter();
     }
 
     /**
