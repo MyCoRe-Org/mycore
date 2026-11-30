@@ -140,7 +140,10 @@ public class MCRRestDerivateContents {
             //does not exist
             LogManager.getLogger().info("Creating directory: {}", mcrPath);
             try {
-                doWithinTransaction(() -> Files.createDirectory(mcrPath));
+                doWithinTransaction(() -> {
+                    createParentDirectories(mcrPath);
+                    Files.createDirectory(mcrPath);
+                });
             } catch (IOException e2) {
                 e2.addSuppressed(e);
                 throw MCRErrorResponse.ofStatusCode(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode())
@@ -155,52 +158,147 @@ public class MCRRestDerivateContents {
         }
     }
 
+    /**
+     * Runs the operation in its own transaction and rolls it back if the operation fails.
+     * <p>
+     * The PUT endpoint is deliberately not annotated with {@link MCRRequireTransaction}: the request itself runs
+     * without a transaction, so no transaction (and no database connection) is held while a client uploads. Only the
+     * short write of the completely received content runs in a transaction, see
+     * {@link #writeFile(InputStream, MCRPath, boolean)}.
+     */
     private static void doWithinTransaction(IOOperation op) throws IOException {
         MCRSessionMgr.getCurrentSession();
+        MCRTransactionManager.beginTransactions();
         try {
-            MCRTransactionManager.beginTransactions();
             op.run();
-        } finally {
-            if (MCRTransactionManager.hasRollbackOnlyTransactions()) {
+        } catch (IOException | RuntimeException | Error e) {
+            try {
                 MCRTransactionManager.rollbackTransactions();
-            } else {
-                MCRTransactionManager.commitTransactions();
+            } catch (RuntimeException rollbackException) {
+                e.addSuppressed(rollbackException);
             }
+            throw e;
+        }
+        // commitTransactions() would also roll back, but throws an unchecked MCRTransactionException; an
+        // IOException is mapped to the error code of the operation by the callers
+        if (MCRTransactionManager.hasRollbackOnlyTransactions()) {
+            MCRTransactionManager.rollbackTransactions();
+            throw new IOException("Transaction was marked rollback-only and has been rolled back.");
+        }
+        MCRTransactionManager.commitTransactions();
+    }
+
+    /**
+     * Checks before the request body is received that the nearest existing ancestor of the given path is a
+     * directory, so that an upload below a file is rejected at once. Reading needs no transaction. The parent
+     * directories are created later within the transaction, see {@link #createParentDirectories(MCRPath)}.
+     */
+    private static void checkParentDirectories(MCRPath mcrPath) {
+        for (MCRPath ancestor = mcrPath.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
+            if (Files.exists(ancestor)) {
+                if (!Files.isDirectory(ancestor)) {
+                    throw MCRErrorResponse.ofStatusCode(Response.Status.BAD_REQUEST.getStatusCode())
+                        .withErrorCode(MCRErrorCodeConstants.MCRDERIVATE_NOT_DIRECTORY)
+                        .withMessage("A file " + ancestor + " exists and can not be used as parent directory.")
+                        .toException();
+                }
+                return;
+            }
+        }
+    }
+
+    /**
+     * Creates the missing parent directories of the given path. Called within a transaction.
+     */
+    private static void createParentDirectories(MCRPath mcrPath) {
+        if (mcrPath.getNameCount() <= 1) {
+            return;
+        }
+        MCRPath parentDirectory = mcrPath.getParent();
+        try {
+            Files.createDirectories(parentDirectory);
+        } catch (FileAlreadyExistsException e) {
+            throw MCRErrorResponse.ofStatusCode(Response.Status.BAD_REQUEST.getStatusCode())
+                .withErrorCode(MCRErrorCodeConstants.MCRDERIVATE_NOT_DIRECTORY)
+                .withMessage("A file " + parentDirectory + " exists and can not be used as parent directory.")
+                .withDetail(e.getMessage())
+                .withCause(e)
+                .toException();
+        } catch (IOException e) {
+            throw MCRErrorResponse.ofStatusCode(Response.Status.NOT_FOUND.getStatusCode())
+                .withErrorCode(MCRErrorCodeConstants.MCRDERIVATE_FILE_NOT_FOUND)
+                .withMessage("Could not find directory " + parentDirectory + ".")
+                .withDetail(e.getMessage())
+                .withCause(e)
+                .toException();
+        }
+    }
+
+    /**
+     * Writes the request body to the given path.
+     * <p>
+     * The body is received completely first, in memory or in a temporary file, without a transaction. Then the
+     * missing parent directories and the file are written in one transaction, which is rolled back if writing fails.
+     *
+     * @param contents the request body
+     * @param mcrPath the path of the file
+     * @param createNew {@code true} to create a new file, {@code false} to replace an existing one
+     */
+    private static void writeFile(InputStream contents, MCRPath mcrPath, boolean createNew) throws IOException {
+        int memBuf = getUploadMemThreshold();
+        java.io.File uploadDirectory = getUploadTempStorage();
+        DeferredFileOutputStream dfos = DeferredFileOutputStream.builder()
+            .setThreshold(memBuf)
+            .setPrefix(mcrPath.getOwner())
+            // not the file name: prefix, random part and a long file name could exceed the file name limit
+            .setSuffix(".upload")
+            .setDirectory(uploadDirectory).get();
+        try {
+            try (MaxBytesOutputStream mbos = new MaxBytesOutputStream(dfos)) {
+                contents.transferTo(mbos);
+            }
+            doWithinTransaction(() -> {
+                createParentDirectories(mcrPath);
+                OutputStream out = createNew
+                    ? Files.newOutputStream(mcrPath, StandardOpenOption.CREATE_NEW)
+                    : Files.newOutputStream(mcrPath);
+                try (out) {
+                    if (dfos.isInMemory()) {
+                        out.write(dfos.getData());
+                    } else {
+                        Files.copy(dfos.getFile().toPath(), out);
+                    }
+                } catch (IOException e) {
+                    if (createNew) {
+                        // the rollback does not remove the file on non-transactional file systems
+                        deleteIncompleteFile(mcrPath, e);
+                    }
+                    throw e;
+                }
+            });
+        } finally {
+            java.io.File tempFile = dfos.getFile();
+            if (tempFile != null && tempFile.exists()) {
+                LogManager.getLogger().debug("Deleting file {} of size {}.", tempFile::getAbsolutePath,
+                    tempFile::length);
+                Files.deleteIfExists(tempFile.toPath());
+            }
+        }
+    }
+
+    private static void deleteIncompleteFile(MCRPath mcrPath, IOException cause) {
+        try {
+            Files.deleteIfExists(mcrPath);
+        } catch (IOException e) {
+            cause.addSuppressed(e);
+            LogManager.getLogger().warn("Error while deleting incomplete file.", e);
         }
     }
 
     private static Response updateFile(InputStream contents, MCRPath mcrPath) {
         LogManager.getLogger().info("Updating file: {}", mcrPath);
-        int memBuf = getUploadMemThreshold();
-        java.io.File uploadDirectory = getUploadTempStorage();
-        try (DeferredFileOutputStream dfos = DeferredFileOutputStream.builder()
-            .setThreshold(memBuf)
-            .setPrefix(mcrPath.getOwner())
-            .setSuffix(mcrPath.getFileName().toString())
-            .setDirectory(uploadDirectory).get();
-            MaxBytesOutputStream mbos = new MaxBytesOutputStream(dfos)) {
-            contents.transferTo(mbos);
-            mbos.close(); //required if temporary file was used
-            OutputStream out = Files.newOutputStream(mcrPath);
-            try {
-                if (dfos.isInMemory()) {
-                    out.write(dfos.getData());
-                } else {
-                    java.io.File tempFile = dfos.getFile();
-                    if (tempFile != null) {
-                        try {
-                            Files.copy(tempFile.toPath(), out);
-                        } finally {
-                            LogManager.getLogger().debug("Deleting file {} of size {}.", tempFile::getAbsolutePath,
-                                tempFile::length);
-                            tempFile.delete();
-                        }
-                    }
-                }
-            } finally {
-                //close writes data to database
-                doWithinTransaction(out::close);
-            }
+        try {
+            writeFile(contents, mcrPath, false);
         } catch (IOException e) {
             throw MCRErrorResponse.ofStatusCode(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode())
                 .withErrorCode(MCRErrorCodeConstants.MCRDERIVATE_UPDATE_FILE)
@@ -215,19 +313,8 @@ public class MCRRestDerivateContents {
     private static Response createFile(InputStream contents, MCRPath mcrPath) {
         LogManager.getLogger().info("Creating file: {}", mcrPath);
         try {
-            OutputStream out = Files.newOutputStream(mcrPath, StandardOpenOption.CREATE_NEW);
-            try {
-                contents.transferTo(out);
-            } finally {
-                //close writes data to database
-                doWithinTransaction(out::close);
-            }
+            writeFile(contents, mcrPath, true);
         } catch (IOException e) {
-            try {
-                doWithinTransaction(() -> Files.deleteIfExists(mcrPath));
-            } catch (IOException e2) {
-                LogManager.getLogger().warn("Error while deleting incomplete file.", e2);
-            }
             throw MCRErrorResponse.ofStatusCode(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode())
                 .withErrorCode(MCRErrorCodeConstants.MCRDERIVATE_CREATE_DIRECTORY)
                 .withMessage("Could not create file " + mcrPath + ".")
@@ -384,26 +471,7 @@ public class MCRRestDerivateContents {
     public Response createFileOrDirectory(InputStream contents) {
         MCRRestDerivates.validateDerivateRelation(mcrId, derid);
         MCRPath mcrPath = MCRPath.getPath(derid.toString(), path);
-        if (mcrPath.getNameCount() > 1) {
-            MCRPath parentDirectory = mcrPath.getParent();
-            try {
-                Files.createDirectories(parentDirectory);
-            } catch (FileAlreadyExistsException e) {
-                throw MCRErrorResponse.ofStatusCode(Response.Status.BAD_REQUEST.getStatusCode())
-                    .withErrorCode(MCRErrorCodeConstants.MCRDERIVATE_NOT_DIRECTORY)
-                    .withMessage("A file " + parentDirectory + " exists and can not be used as parent directory.")
-                    .withDetail(e.getMessage())
-                    .withCause(e)
-                    .toException();
-            } catch (IOException e) {
-                throw MCRErrorResponse.ofStatusCode(Response.Status.NOT_FOUND.getStatusCode())
-                    .withErrorCode(MCRErrorCodeConstants.MCRDERIVATE_FILE_NOT_FOUND)
-                    .withMessage("Could not find directory " + parentDirectory + ".")
-                    .withDetail(e.getMessage())
-                    .withCause(e)
-                    .toException();
-            }
-        }
+        // missing parent directories are created in the same transaction as the file or directory
         if (isFile()) {
             long maxSize = getUploadMaxSize();
             String contentLength = request.getHeaderString(HttpHeaders.CONTENT_LENGTH);
@@ -414,6 +482,7 @@ public class MCRRestDerivateContents {
                     .withDetail(contentLength)
                     .toException();
             }
+            checkParentDirectories(mcrPath);
             return updateOrCreateFile(contents, mcrPath);
         } else {
             //is directory
