@@ -52,7 +52,6 @@ public class ImageOverviewController extends SideBarController {
     public void clickImageByOrder(String orderLabel) {
         String xpath = String.format(Locale.ROOT, "//div[@class=\"caption\" and contains(text(),\"%s\")]",
             orderLabel);
-        clickElementByXpath(xpath);
         waitUntil(orderLabel + " to be selected", () -> {
             try {
                 if (isImageSelected(orderLabel)) {
