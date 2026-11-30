@@ -67,13 +67,6 @@ public class ImageOverviewController extends SideBarController {
     }
 
     /**
-     * Waits until the image with the given <b>orderLabel</b> is marked as selected.
-     */
-    public void awaitImageSelected(String orderLabel) {
-        waitUntil(orderLabel + " to be selected", () -> isImageSelected(orderLabel));
-    }
-
-    /**
      * checks if the Image is selected
      * 
      * @param orderLabel
