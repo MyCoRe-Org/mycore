@@ -20,6 +20,10 @@ package org.mycore.iview.tests.controller;
 
 import java.util.Locale;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.openqa.selenium.ElementNotInteractableException;
+import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebDriver;
 
 /**
@@ -29,6 +33,8 @@ import org.openqa.selenium.WebDriver;
 public class ImageOverviewController extends SideBarController {
 
     public static final String IMAGE_OVERVIEW_SELECTOR = "imageOverview";
+
+    private static final Logger LOGGER = LogManager.getLogger();
 
     /**
      * @param webdriver
@@ -48,10 +54,14 @@ public class ImageOverviewController extends SideBarController {
             orderLabel);
         clickElementByXpath(xpath);
         waitUntil(orderLabel + " to be selected", () -> {
-            if (isImageSelected(orderLabel)) {
-                return true;
+            try {
+                if (isImageSelected(orderLabel)) {
+                    return true;
+                }
+                clickElementByXpath(xpath);
+            } catch (StaleElementReferenceException | ElementNotInteractableException e) {
+                LOGGER.debug("Selecting {} failed, retrying", orderLabel, e);
             }
-            clickElementByXpath(xpath);
             return false;
         });
     }
