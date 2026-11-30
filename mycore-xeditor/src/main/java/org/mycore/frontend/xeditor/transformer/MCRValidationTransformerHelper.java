@@ -80,11 +80,11 @@ public class MCRValidationTransformerHelper extends MCRTransformerHelperBase {
 
     private void handleDisplayValidationMessage(MCRTransformerHelperCall call) {
         if (hasValidationError()) {
-            Element failedRuleElement =
-                getSession().getValidator().getFailedRule(getCurrentBinding()).getRuleElement();
-            if (failedRuleElement.getAttributeValue(ATTR_DISPLAY, "").contains(VALUE_LOCAL)) {
-                call.getReturnElement().addContent(failedRuleElement.clone());
-            }
+            getSession().getValidator().getFailedRules(getCurrentBinding()).stream()
+                .map(MCRValidator::getRuleElement)
+                .filter(rule -> rule.getAttributeValue(ATTR_DISPLAY, "").contains(VALUE_LOCAL))
+                .map(Element::clone)
+                .forEach(call.getReturnElement()::addContent);
         }
     }
 

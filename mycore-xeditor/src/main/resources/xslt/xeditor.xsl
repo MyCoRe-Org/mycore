@@ -213,7 +213,7 @@
     </xsl:for-each>
   </xsl:template>
 
-  <!-- ========== <xed:validate xpath="" display="here|local|global" i18n="key" required="true" matches="regExp" test="xPathExpression" ... /> ========== -->
+  <!-- ========== <xed:validate xpath="" display="here|local|global" i18n="key" required="true" matches="regExp" test="xPathExpression" force-check="true|false" ... /> ========== -->
 
   <xsl:template match="xed:validate" mode="xeditor">
     <xsl:variable name="uri">
