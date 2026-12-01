@@ -21,7 +21,6 @@ package org.mycore.common;
 import static org.junit.Assert.assertEquals;
 
 import java.net.URI;
-import java.nio.file.Path;
 
 import org.junit.Test;
 
@@ -29,8 +28,8 @@ public class MCRMailerTest extends MCRTestCase {
 
     @Test
     public void getFileNameDecodesPath() throws Exception {
-        URI uri = Path.of("/tmp/upload/Antrag Müller.pdf").toUri();
-        assertEquals("Antrag Müller.pdf", MCRMailer.getFileName(uri));
+        assertEquals("Antrag Müller.pdf",
+            MCRMailer.getFileName(new URI("file:///tmp/upload/Antrag%20M%C3%BCller.pdf")));
     }
 
     @Test
@@ -40,6 +39,7 @@ public class MCRMailerTest extends MCRTestCase {
 
     @Test
     public void getFileNameHandlesOpaqueUris() throws Exception {
-        assertEquals("file.pdf", MCRMailer.getFileName(new URI("jar:file:/tmp/archive.jar!/dir/file.pdf")));
+        assertEquals("Antrag Müller.pdf",
+            MCRMailer.getFileName(new URI("jar:file:/tmp/archive.jar!/dir/Antrag%20M%C3%BCller.pdf")));
     }
 }

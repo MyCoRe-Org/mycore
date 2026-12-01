@@ -19,7 +19,6 @@
 package org.mycore.common;
 
 import java.io.IOException;
-import java.net.MalformedURLException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -457,8 +456,8 @@ public class MCRMailer extends MCRServlet {
         Transport.send(msg);
     }
 
-    static String getFileName(URI uri) throws MalformedURLException {
-        String fileName = uri.getPath() != null ? uri.getPath() : uri.toURL().getPath();
+    static String getFileName(URI uri) {
+        String fileName = uri.isOpaque() ? uri.getSchemeSpecificPart() : uri.getPath();
         if (fileName.contains("\\")) {
             fileName = fileName.substring(fileName.lastIndexOf("\\") + 1);
         } else if (fileName.contains("/")) {
