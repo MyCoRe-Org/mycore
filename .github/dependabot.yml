@@ -15,6 +15,9 @@ updates:
     groups:
       npm-security:
         applies-to: security-updates
+        update-types:
+          - minor
+          - patch
         patterns:
           - '*'
   - package-ecosystem: maven
@@ -25,12 +28,17 @@ updates:
     groups:
       maven-security:
         applies-to: security-updates
+        update-types:
+          - minor
+          - patch
         patterns:
           - '*'
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns:
