@@ -98,7 +98,7 @@ public class MCREnricher {
      * A value of {@code 0} disables the limit.
      */
     private static final int MAX_PARALLEL_CALLS = MCRConfiguration2
-        .getInt(CONFIG_PREFIX + "MaxParallelCalls").orElseThrow();
+        .getOrThrow(CONFIG_PREFIX + "MaxParallelCalls", Integer::parseInt);
 
     /**
      * Global limit for concurrent datasource calls. A {@code null} value means
