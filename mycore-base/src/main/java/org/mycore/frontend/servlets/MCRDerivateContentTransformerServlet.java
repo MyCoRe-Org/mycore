@@ -29,6 +29,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.mycore.common.content.MCRContent;
 import org.mycore.common.content.MCRPathContent;
+import org.mycore.datamodel.metadata.MCRMetadataManager;
+import org.mycore.datamodel.metadata.MCRObjectID;
 import org.mycore.datamodel.niofs.MCRPath;
 import org.mycore.frontend.MCRFrontendUtil;
 import org.xml.sax.SAXException;
@@ -59,13 +61,18 @@ public class MCRDerivateContentTransformerServlet extends MCRContentServlet {
         }
 
         String[] pathTokens = pathInfo.split("/");
-        String derivate = pathTokens[0];
-        String path = pathInfo.substring(derivate.length());
+        String derivateId = pathTokens[0];
+        String path = pathInfo.substring(derivateId.length());
 
-        LOGGER.debug("Derivate : {}", derivate);
+        LOGGER.debug("Derivate : {}", derivateId);
         LOGGER.debug("Path : {}", path);
 
-        MCRPath mcrPath = MCRPath.getPath(derivate, path);
+        String objectId = MCRMetadataManager.getObjectId(MCRObjectID.getInstance(derivateId)).toString();
+
+        req.setAttribute("XSL.MCRObjectID", objectId);
+        req.setAttribute("XSL.MCRDerivateID", derivateId);
+
+        MCRPath mcrPath = MCRPath.getPath(derivateId, path);
         MCRContent pc = new MCRPathContent(mcrPath);
 
         FileTime lastModifiedTime = Files.getLastModifiedTime(mcrPath);
