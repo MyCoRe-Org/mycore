@@ -20,7 +20,6 @@ package org.mycore.common;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -436,17 +435,10 @@ public class MCRMailer extends MCRServlet {
                 for (String part : mail.parts) {
                     messagePart = new MimeBodyPart();
 
-                    URL url = new URI(part).toURL();
-                    DataSource source = new URLDataSource(url);
+                    URI uri = new URI(part);
+                    DataSource source = new URLDataSource(uri.toURL());
                     messagePart.setDataHandler(new DataHandler(source));
-
-                    String fileName = url.getPath();
-                    if (fileName.contains("\\")) {
-                        fileName = fileName.substring(fileName.lastIndexOf("\\") + 1);
-                    } else if (fileName.contains("/")) {
-                        fileName = fileName.substring(fileName.lastIndexOf("/") + 1);
-                    }
-                    messagePart.setFileName(fileName);
+                    messagePart.setFileName(getFileName(uri));
 
                     multipart.addBodyPart(messagePart);
                 }
@@ -462,6 +454,16 @@ public class MCRMailer extends MCRServlet {
 
         LOGGER.info("Sending e-mail to {}", mail.to);
         Transport.send(msg);
+    }
+
+    static String getFileName(URI uri) {
+        String fileName = uri.isOpaque() ? uri.getSchemeSpecificPart() : uri.getPath();
+        if (fileName.contains("\\")) {
+            fileName = fileName.substring(fileName.lastIndexOf("\\") + 1);
+        } else if (fileName.contains("/")) {
+            fileName = fileName.substring(fileName.lastIndexOf("/") + 1);
+        }
+        return fileName;
     }
 
     /**
