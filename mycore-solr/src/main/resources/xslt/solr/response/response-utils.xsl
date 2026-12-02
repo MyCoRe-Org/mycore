@@ -2,6 +2,7 @@
 <xsl:stylesheet version="3.0"
   xmlns:mcracl="http://www.mycore.de/xslt/acl"
   xmlns:mcri18n="http://www.mycore.de/xslt/i18n"
+  xmlns:mcrurl="http://www.mycore.de/xslt/url"
   xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
   exclude-result-prefixes="#all">
 
@@ -398,7 +399,7 @@
     <!-- doc element of 'unmerged' response -->
     <xsl:variable name="filePath" select="str[@name='filePath']" />
     <xsl:variable name="fileName" select="str[@name='fileName']" />
-    <a href="{concat($fileNodeServlet,$derivateId,encode-for-uri($filePath))}">
+    <a href="{concat($fileNodeServlet,$derivateId,mcrurl:encode-uri-path($filePath))}">
       <xsl:value-of select="$fileName" />
     </a>
   </xsl:template>

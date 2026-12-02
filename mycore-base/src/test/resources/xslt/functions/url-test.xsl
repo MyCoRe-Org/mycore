@@ -28,6 +28,12 @@
         <xsl:when test="$fn-name = 'url-encode'">
           <xsl:value-of select="mcrurl:url-encode($value)" />
         </xsl:when>
+        <xsl:when test="$fn-name = 'encode-uri-path'">
+          <xsl:value-of select="mcrurl:encode-uri-path($value)" />
+        </xsl:when>
+        <xsl:when test="$fn-name = 'decode-uri-path'">
+          <xsl:value-of select="mcrurl:decode-uri-path($value)" />
+        </xsl:when>
         <xsl:otherwise>
           <xsl:message terminate="yes">
             Unknown function: <xsl:value-of select="$fn-name" />

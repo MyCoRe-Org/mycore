@@ -19,6 +19,7 @@
 
 <xsl:stylesheet version="3.0"
   xmlns:fn="http://www.w3.org/2005/xpath-functions"
+  xmlns:mcrurl="http://www.mycore.de/xslt/url"
   xmlns:mods="http://www.loc.gov/mods/v3"
   xmlns:xlink="http://www.w3.org/1999/xlink"
   xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
@@ -564,11 +565,11 @@
       <xsl:choose>
         <xsl:when test="$fileEnding='pdf'">
           <xsl:value-of
-            select="concat($WebApplicationBaseURL, 'img/pdfthumb/', $derivateID, '/', fn:encode-for-uri($maindoc), '?centerThumb=no')" />
+            select="concat($WebApplicationBaseURL, 'img/pdfthumb/', $derivateID, '/', mcrurl:encode-uri-path($maindoc), '?centerThumb=no')" />
         </xsl:when>
         <xsl:when test="contains($MCR.Module-iview2.SupportedContentTypes, $contentType)">
           <xsl:value-of
-            select="concat($WebApplicationBaseURL, 'servlets/MCRTileCombineServlet/MID/', $derivateID, '/', fn:encode-for-uri($maindoc))" />
+            select="concat($WebApplicationBaseURL, 'servlets/MCRTileCombineServlet/MID/', $derivateID, '/', mcrurl:encode-uri-path($maindoc))" />
         </xsl:when>
         <xsl:otherwise>
           <xsl:value-of select="''" />
