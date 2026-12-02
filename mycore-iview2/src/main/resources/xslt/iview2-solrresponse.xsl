@@ -2,6 +2,7 @@
 <xsl:stylesheet version="3.0"
   xmlns:mcracl="http://www.mycore.de/xslt/acl"
   xmlns:mcri18n="http://www.mycore.de/xslt/i18n"
+  xmlns:mcrurl="http://www.mycore.de/xslt/url"
   xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
   exclude-result-prefixes="#all">
 
@@ -19,17 +20,17 @@
       <xsl:when test="key('derivate',$mcrid)[str/@name='iviewFile' and str[@name='id']=$derivateId]">
         <!-- iview support detected generate link to image viewer -->
         <xsl:variable name="toolTipImg"
-          select="concat($ServletsBaseURL,'MCRThumbnailServlet/',$derivateId, encode-for-uri($filePath))" />
+          select="concat($ServletsBaseURL,'MCRThumbnailServlet/',$derivateId, mcrurl:encode-uri-path($filePath))" />
         <xsl:choose>
           <xsl:when test="$MCR.Module-iview2.useNewViewer='true'">
-            <a onMouseOver="show('{$toolTipImg}')" onMouseOut="toolTip()" href="{$WebApplicationBaseURL}rsc/viewer/{$derivateId}/{$filePath}"
+            <a onMouseOver="show('{$toolTipImg}')" onMouseOut="toolTip()" href="{$WebApplicationBaseURL}rsc/viewer/{$derivateId}{mcrurl:encode-uri-path($filePath)}"
               title="{mcri18n:translate('metaData.iView')}">
               <xsl:value-of select="$fileName" />
             </a>
           </xsl:when>
           <xsl:otherwise>
             <a onMouseOver="show('{$toolTipImg}')" onMouseOut="toolTip()"
-              href="{concat($WebApplicationBaseURL, 'receive/', $mcrid, '?jumpback=true&amp;maximized=true&amp;page=',$filePath,'&amp;derivate=', $derivateId)}"
+              href="{concat($WebApplicationBaseURL, 'receive/', $mcrid, '?jumpback=true&amp;maximized=true&amp;page=',encode-for-uri($filePath),'&amp;derivate=', $derivateId)}"
               title="{mcri18n:translate('metaData.iView')}">
               <xsl:value-of select="$fileName" />
             </a>
@@ -38,7 +39,7 @@
 
       </xsl:when>
       <xsl:otherwise>
-        <a href="{concat($fileNodeServlet,$derivateId,encode-for-uri($filePath))}">
+        <a href="{concat($fileNodeServlet,$derivateId,mcrurl:encode-uri-path($filePath))}">
           <xsl:value-of select="$fileName" />
         </a>
       </xsl:otherwise>
@@ -100,7 +101,8 @@
             <xsl:value-of select="$fileName" />
           </xsl:when>
           <xsl:when test="$derivateLink">
-            <xsl:value-of select="concat('/', substring-after($derivateLink, '/'))" />
+            <!-- derivate links are stored URI encoded, see MCRMetaDerivateLink -->
+            <xsl:value-of select="concat('/', mcrurl:decode-uri-path(substring-after($derivateLink, '/')))" />
           </xsl:when>
           <xsl:otherwise>
             <xsl:call-template name="iview2.getSupport">
@@ -127,7 +129,7 @@
               </xsl:choose>
             </xsl:variable>
 
-            <xsl:variable name="href" select="concat($WebApplicationBaseURL,  'rsc/viewer/', $derivate, '/', $file)" />
+            <xsl:variable name="href" select="concat($WebApplicationBaseURL,  'rsc/viewer/', $derivate, '/', mcrurl:encode-uri-path($file))" />
 
             <a href="{$href}" title="{mcri18n:translate('metaData.iView')}">
               <xsl:call-template name="iview2.getImageElement">

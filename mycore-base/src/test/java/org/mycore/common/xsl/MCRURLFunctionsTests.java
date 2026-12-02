@@ -20,6 +20,7 @@ package org.mycore.common.xsl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mycore.common.util.MCRTestCaseXSLTUtil;
+import org.mycore.common.xml.MCRXMLFunctions;
 import org.mycore.test.MyCoReTest;
 
 @MyCoReTest
@@ -136,6 +138,60 @@ public class MCRURLFunctionsTests {
     public void testUrlEncode(String value, String expected) throws Exception {
         assertEquals(expected, callFunction("url-encode", Map.of(VALUE_PARAM_NAME, value)));
         assertEquals(expected, URLEncoder.encode(value, StandardCharsets.UTF_8));
+    }
+
+    @ParameterizedTest(name = "[{index}] {0} → \"{1}\"")
+    @CsvSource(delimiter = '|', value = {
+        "Space Character.test|Space%20Character.test|true",
+        "Hühnerstall.pdf|H%C3%BChnerstall.pdf|true",
+        "/dir/sub dir/image.tif|/dir/sub%20dir/image.tif|true",
+        "/Bild #1?.tif|/Bild%20%231%3F.tif|true",
+        "100%.pdf|100%25.pdf|true",
+        "%20.pdf|%2520.pdf|true",
+        "\uD834\uDD1E Notenschlüssel.pdf|%F0%9D%84%9E%20Notenschl%C3%BCssel.pdf|true",
+        "dir/|dir/|true",
+        "/|/|true",
+        "''|''|true",
+        // stricter than MCRXMLFunctions#encodeURIPath: sub-delims are encoded, too
+        "a+b&c=d;e@f,$.txt|a%2Bb%26c%3Dd%3Be%40f%2C%24.txt|false",
+        // MCRXMLFunctions#encodeURIPath fails on ':' in the first segment and treats '//' as authority
+        "a:b/c.txt|a%3Ab/c.txt|false",
+        "//file.txt|//file.txt|false",
+    })
+    @DisplayName("mcrurl:encode-uri-path")
+    public void testEncodeUriPath(String path, String expected, boolean sameAsJava) throws Exception {
+        assertEquals(expected, callFunction("encode-uri-path", Map.of(VALUE_PARAM_NAME, path)));
+        assertEquals(path, callFunction("decode-uri-path", Map.of(VALUE_PARAM_NAME, expected)));
+        if (sameAsJava) {
+            assertEquals(expected, MCRXMLFunctions.encodeURIPath(path, true));
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] {0} → \"{1}\"")
+    @CsvSource(delimiter = '|', value = {
+        "Space%20Character.test|Space Character.test|true",
+        "/dir/H%C3%BChnerstall.pdf|/dir/Hühnerstall.pdf|true",
+        "/dir/H%c3%bchnerstall.pdf|/dir/Hühnerstall.pdf|true",
+        "100%25.pdf|100%.pdf|true",
+        "%2520.pdf|%20.pdf|true",
+        "%F0%9D%84%9E.pdf|\uD834\uDD1E.pdf|true",
+        "a%C3b.pdf|a\uFFFDb.pdf|true",
+        "''|''|true",
+        // MCRXMLFunctions#decodeURIPath fails on unencoded characters and invalid escapes, keep them
+        "100%.pdf|100%.pdf|false",
+        "%ZZ.pdf|%ZZ.pdf|false",
+        "/already/decoded äß.pdf|/already/decoded äß.pdf|false",
+    })
+    @DisplayName("mcrurl:decode-uri-path")
+    public void testDecodeUriPath(String path, String expected, boolean sameAsJava) throws Exception {
+        assertEquals(expected, callFunction("decode-uri-path", Map.of(VALUE_PARAM_NAME, path)));
+        if (sameAsJava) {
+            assertEquals(expected, decodeWithJava(path));
+        }
+    }
+
+    private static String decodeWithJava(String path) throws URISyntaxException {
+        return path.isEmpty() ? path : MCRXMLFunctions.decodeURIPath(path);
     }
 
     private String getParam(String url, String param) throws TransformerException {

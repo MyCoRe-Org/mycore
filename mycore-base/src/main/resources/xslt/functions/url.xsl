@@ -167,4 +167,73 @@
     <xsl:sequence select="replace(replace(replace(encode-for-uri($value), '%20', '+'), '%2A', '*'), '~', '%7E')" />
   </xsl:function>
 
+  <!--
+    Encodes a path so that it can be used in a URI. Every path segment is encoded with encode-for-uri(),
+    '/' is kept. Non-ASCII characters are always encoded as UTF-8 octets.
+    Counterpart of org.mycore.common.xml.MCRXMLFunctions#encodeURIPath(String, boolean) with asciiOnly=true.
+  -->
+  <xsl:function name="mcrurl:encode-uri-path" as="xs:string">
+    <xsl:param name="path" as="xs:string?" />
+    <xsl:sequence select="string-join(tokenize(string($path), '/') ! encode-for-uri(.), '/')" />
+  </xsl:function>
+
+  <!--
+    Decodes a path that was encoded with mcrurl:encode-uri-path(). Percent-encoded octets are decoded as UTF-8,
+    malformed sequences are replaced by U+FFFD.
+    Counterpart of org.mycore.common.xml.MCRXMLFunctions#decodeURIPath(String).
+  -->
+  <xsl:function name="mcrurl:decode-uri-path" as="xs:string">
+    <xsl:param name="path" as="xs:string?" />
+    <xsl:variable name="parts" as="xs:string*">
+      <xsl:analyze-string select="string($path)" regex="(%[0-9A-Fa-f]{{2}})+">
+        <xsl:matching-substring>
+          <xsl:sequence select="codepoints-to-string(mcrurl:utf8-to-codepoints(
+              for $hex in tokenize(substring(., 2), '%') return mcrurl:hex-to-integer($hex)))" />
+        </xsl:matching-substring>
+        <xsl:non-matching-substring>
+          <xsl:sequence select="." />
+        </xsl:non-matching-substring>
+      </xsl:analyze-string>
+    </xsl:variable>
+    <xsl:sequence select="string-join($parts)" />
+  </xsl:function>
+
+  <xsl:function name="mcrurl:hex-to-integer" as="xs:integer" visibility="private">
+    <xsl:param name="hex" as="xs:string" />
+    <xsl:sequence select="fold-left(string-to-codepoints(upper-case($hex)), 0,
+        function($value, $digit) { $value * 16 + (if ($digit le 57) then $digit - 48 else $digit - 55) })" />
+  </xsl:function>
+
+  <xsl:function name="mcrurl:utf8-to-codepoints" as="xs:integer*" visibility="private">
+    <xsl:param name="octets" as="xs:integer*" />
+    <xsl:if test="exists($octets)">
+      <xsl:variable name="first" as="xs:integer" select="$octets[1]" />
+      <xsl:variable name="length" as="xs:integer" select="
+          if ($first lt 128) then 1
+          else if ($first ge 194 and $first lt 224) then 2
+          else if ($first ge 224 and $first lt 240) then 3
+          else if ($first ge 240 and $first lt 245) then 4
+          else 0" />
+      <xsl:variable name="continuation" as="xs:integer*" select="subsequence($octets, 2, $length - 1)" />
+      <xsl:choose>
+        <xsl:when test="$length = 0 or count($continuation) ne $length - 1
+            or (some $octet in $continuation satisfies ($octet lt 128 or $octet ge 192))">
+          <xsl:sequence select="65533, mcrurl:utf8-to-codepoints(subsequence($octets, 2))" />
+        </xsl:when>
+        <xsl:otherwise>
+          <xsl:variable name="lead" as="xs:integer"
+            select="if ($length = 1) then $first else $first mod (if ($length = 2) then 32 else if ($length = 3) then 16 else 8)" />
+          <xsl:variable name="codepoint" as="xs:integer"
+            select="fold-left($continuation, $lead, function($value, $octet) { $value * 64 + $octet mod 64 })" />
+          <!-- reject overlong encodings, surrogates and values beyond U+10FFFF -->
+          <xsl:variable name="valid" as="xs:boolean" select="not(
+              ($length = 3 and ($codepoint lt 2048 or ($codepoint ge 55296 and $codepoint lt 57344)))
+              or ($length = 4 and ($codepoint lt 65536 or $codepoint gt 1114111)))" />
+          <xsl:sequence select="(if ($valid) then $codepoint else 65533),
+              mcrurl:utf8-to-codepoints(subsequence($octets, $length + 1))" />
+        </xsl:otherwise>
+      </xsl:choose>
+    </xsl:if>
+  </xsl:function>
+
 </xsl:stylesheet>
