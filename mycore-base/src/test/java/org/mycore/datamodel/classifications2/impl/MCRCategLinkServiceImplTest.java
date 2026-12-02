@@ -242,6 +242,21 @@ public class MCRCategLinkServiceImplTest extends MCRJPATestCase {
     }
 
     @Test
+    public void hasLink() {
+        MCRCategoryImpl europe = (MCRCategoryImpl) category.getChildren().get(0);
+        MCRCategoryImpl germany = (MCRCategoryImpl) europe.getChildren().get(0);
+        MCRCategoryImpl asia = (MCRCategoryImpl) category.getChildren().get(1);
+        assertFalse("Classification should not be in use", SERVICE.hasLink(category));
+        assertFalse("Category should not be in use", SERVICE.hasLink(germany));
+        addTestLinks();
+        startNewTransaction();
+        assertTrue("Classification should be in use", SERVICE.hasLink(category));
+        assertTrue("Category should be in use", SERVICE.hasLink(europe));
+        assertTrue("Category should be in use", SERVICE.hasLink(germany));
+        assertFalse("Category should not be in use", SERVICE.hasLink(asia));
+    }
+
+    @Test
     public void isInCategory() {
         MCRCategoryImpl germany = (MCRCategoryImpl) category.getChildren().get(0).getChildren().get(0);
         MCRCategoryImpl europe = (MCRCategoryImpl) category.getChildren().get(0);
