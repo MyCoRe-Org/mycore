@@ -303,6 +303,11 @@ class MCRUsersTest {
     }
 
     @Test
+    void patchUserShouldThrowBadRequestWhenPatchNull() {
+        assertThrows(BadRequestException.class, () -> resource.patchUser("alice", null));
+    }
+
+    @Test
     void patchUserShouldThrowNotFoundWhenUserMissing() throws Exception {
         when(userService.getPatchSource("nobody")).thenThrow(new MCRUserNotFoundException("nobody"));
         JsonPatch patch = MCRUserObjectMapper.INSTANCE.readValue(

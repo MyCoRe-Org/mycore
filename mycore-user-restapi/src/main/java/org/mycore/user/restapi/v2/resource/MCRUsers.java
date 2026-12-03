@@ -471,6 +471,9 @@ public class MCRUsers {
     @MCRRequireTransaction
     @MCRRestRequiredPermission(PERMISSION_MANAGE_USER)
     public Response patchUser(@PathParam(PARAM_USER_ID) String userId, JsonPatch patch) {
+        if (patch == null) {
+            throw new BadRequestException("request body is required");
+        }
         try {
             MCRUserService.MCRUserPatchSource source = userService.getPatchSource(userId);
             JsonNode operations = objectMapper.valueToTree(patch);
