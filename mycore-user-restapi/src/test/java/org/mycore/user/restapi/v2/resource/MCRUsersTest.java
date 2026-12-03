@@ -32,6 +32,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -58,6 +59,7 @@ import org.mycore.user.restapi.v2.dto.MCRUserStandard;
 import org.mycore.user.restapi.v2.dto.MCRUserSummary;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.fge.jsonpatch.JsonPatch;
 
 import jakarta.ws.rs.BadRequestException;
@@ -382,6 +384,136 @@ public class MCRUsersTest {
     }
 
     @Test
+    void patchUserShouldRejectReplaceOfId() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"replace\",\"path\":\"/id\",\"value\":\"bob\"}]");
+    }
+
+    @Test
+    void patchUserShouldRejectRemoveOfOwns() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"remove\",\"path\":\"/owns\"}]");
+    }
+
+    @Test
+    void patchUserShouldRejectUnknownField() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"add\",\"path\":\"/realName\",\"value\":\"Alice\"}]");
+    }
+
+    @Test
+    void patchUserShouldRejectMoveFromId() throws Exception {
+        BadRequestException exception =
+            assertPatchAliceRejected("[{\"op\":\"move\",\"from\":\"/id\",\"path\":\"/name\"}]");
+
+        assertEquals("Operation move on /id is not allowed", exception.getCause().getMessage());
+    }
+
+    @Test
+    void patchUserShouldRejectWholeDocumentWithChangedId() throws Exception {
+        assertPatchAliceRejected(
+            "[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"id\":\"bob\",\"name\":\"Bob\",\"locked\":false}}]");
+    }
+
+    @Test
+    void patchUserShouldRejectWholeDocumentWithUnknownField() throws Exception {
+        assertPatchAliceRejected(
+            "[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"realName\":\"Bob\",\"locked\":false}}]");
+    }
+
+    @Test
+    void patchUserShouldAcceptWholeDocumentWithUnchangedReadOnlyFields() throws Exception {
+        ObjectNode detail = MCRUserObjectMapper.INSTANCE.valueToTree(alice());
+        detail.put("name", "Bob");
+        MCRUpdateUserRequest request =
+            patchAlice("hint", "[{\"op\":\"replace\",\"path\":\"\",\"value\":" + detail + "}]");
+
+        assertEquals("Bob", request.name());
+    }
+
+    @Test
+    void patchUserShouldIgnoreLastLoginAndOwnsInWholeDocument() throws Exception {
+        MCRUserDetail detail = new MCRUserDetail("alice", "Alice", null, Instant.parse("2026-12-03T10:00:00Z"), false,
+            null, Map.of(), null, List.of(), List.of("u1", "u2"));
+        String value = "{\"id\":\"alice\",\"name\":\"Bob\",\"lastLogin\":\"2026-12-01T08:00:00.000Z\","
+            + "\"locked\":false,\"owns\":[\"u2\"]}";
+        MCRUpdateUserRequest request =
+            patchUser(detail, "hint", "[{\"op\":\"replace\",\"path\":\"\",\"value\":" + value + "}]");
+
+        assertEquals("Bob", request.name());
+        assertEquals("hint", request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldRejectReplaceOfLastLogin() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"replace\",\"path\":\"/lastLogin\",\"value\":\"2026-12-01T08:00:00Z\"}]");
+    }
+
+    @Test
+    void patchUserShouldRejectPassword() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"add\",\"path\":\"/password\",\"value\":null}]");
+    }
+
+    @Test
+    void patchUserShouldRejectWholeDocumentWithPassword() throws Exception {
+        assertPatchAliceRejected(
+            "[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"name\":\"Bob\",\"locked\":false,\"password\":null}}]");
+    }
+
+    @Test
+    void patchUserShouldRejectRemoveOfWholeDocument() throws Exception {
+        BadRequestException exception = assertPatchAliceRejected("[{\"op\":\"remove\",\"path\":\"\"}]");
+
+        assertEquals("Operation remove on \"\" is not allowed", exception.getCause().getMessage());
+    }
+
+    @Test
+    void patchUserShouldRejectTestOfEmptyEmail() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"test\",\"path\":\"/email\",\"value\":null}]");
+    }
+
+    @Test
+    void patchUserShouldRejectRemoveOfLocked() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"remove\",\"path\":\"/locked\"}]");
+    }
+
+    @Test
+    void patchUserShouldRejectNullLocked() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"replace\",\"path\":\"/locked\",\"value\":null}]");
+    }
+
+    @Test
+    void patchUserShouldRejectMoveFromLocked() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"move\",\"from\":\"/locked\",\"path\":\"/name\"}]");
+    }
+
+    @Test
+    void patchUserShouldRejectWholeDocumentWithoutLocked() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"name\":\"Bob\"}}]");
+    }
+
+    @Test
+    void patchUserShouldAcceptWholeDocumentWithNullId() throws Exception {
+        MCRUpdateUserRequest request = patchAlice(null,
+            "[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"id\":null,\"name\":\"Bob\",\"locked\":true}}]");
+
+        assertEquals("Bob", request.name());
+        assertTrue(request.locked());
+    }
+
+    @Test
+    void patchUserShouldAllowCopyFromId() throws Exception {
+        MCRUpdateUserRequest request = patchAlice(null, "[{\"op\":\"copy\",\"from\":\"/id\",\"path\":\"/name\"}]");
+
+        assertEquals("alice", request.name());
+    }
+
+    @Test
+    void patchUserShouldAllowTestOfId() throws Exception {
+        MCRUpdateUserRequest request = patchAlice(null, "[{\"op\":\"test\",\"path\":\"/id\",\"value\":\"alice\"},"
+            + "{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]");
+
+        assertEquals("Bob", request.name());
+    }
+
+    @Test
     void patchUserShouldThrowNotFoundWhenUserMissing() throws Exception {
         when(userService.getPatchSource("nobody")).thenThrow(new MCRUserNotFoundException("nobody"));
         JsonPatch patch = MCRUserObjectMapper.INSTANCE.readValue(
@@ -396,8 +528,13 @@ public class MCRUsersTest {
     }
 
     private MCRUpdateUserRequest patchAlice(String passwordHint, String patchJson) throws Exception {
+        return patchUser(alice(), passwordHint, patchJson);
+    }
+
+    private MCRUpdateUserRequest patchUser(MCRUserDetail detail, String passwordHint, String patchJson)
+        throws Exception {
         when(userService.getPatchSource("alice"))
-            .thenReturn(new MCRUserService.MCRUserPatchSource(alice(), passwordHint));
+            .thenReturn(new MCRUserService.MCRUserPatchSource(detail, passwordHint));
         JsonPatch patch = MCRUserObjectMapper.INSTANCE.readValue(patchJson, JsonPatch.class);
 
         Response response = new MCRUsers(userService, MCRUserObjectMapper.INSTANCE).patchUser("alice", patch);
@@ -408,14 +545,16 @@ public class MCRUsersTest {
         return captor.getValue();
     }
 
-    private void assertPatchAliceRejected(String patchJson) throws Exception {
+    private BadRequestException assertPatchAliceRejected(String patchJson) throws Exception {
         when(userService.getPatchSource("alice"))
             .thenReturn(new MCRUserService.MCRUserPatchSource(alice(), "hint"));
         JsonPatch patch = MCRUserObjectMapper.INSTANCE.readValue(patchJson, JsonPatch.class);
         MCRUsers patchResource = new MCRUsers(userService, MCRUserObjectMapper.INSTANCE);
 
-        assertThrows(BadRequestException.class, () -> patchResource.patchUser("alice", patch));
+        BadRequestException exception =
+            assertThrows(BadRequestException.class, () -> patchResource.patchUser("alice", patch));
         verify(userService, never()).updateUser(any(), any(MCRUpdateUserRequest.class));
+        return exception;
     }
 
     private void setField(Object target, String fieldName, Object value) throws Exception {

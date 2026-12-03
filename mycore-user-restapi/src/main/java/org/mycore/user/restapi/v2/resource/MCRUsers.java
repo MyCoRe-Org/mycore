@@ -27,6 +27,7 @@ import static org.mycore.restapi.v2.MCRRestStatusCode.NO_CONTENT;
 import static org.mycore.restapi.v2.MCRRestStatusCode.OK;
 
 import java.io.IOException;
+import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -125,8 +126,14 @@ public class MCRUsers {
     private static final String PARAM_EMAIL = "email";
     private static final String FIELD_PASSWORD_HINT = "passwordHint";
     private static final String PASSWORD_HINT_POINTER = "/" + FIELD_PASSWORD_HINT;
-    private static final Set<String> PATCHABLE_POINTERS = Arrays.stream(MCRUserPatchState.class.getRecordComponents())
-        .map(component -> "/" + component.getName())
+    private static final String FIELD_ID = "id";
+    private static final String FIELD_LOCKED = "locked";
+    private static final Set<String> PATCHABLE_FIELDS = Arrays.stream(MCRUserPatchState.class.getRecordComponents())
+        .map(RecordComponent::getName)
+        .collect(Collectors.toUnmodifiableSet());
+    private static final Set<String> READ_ONLY_FIELDS = Arrays.stream(MCRUserDetail.class.getRecordComponents())
+        .map(RecordComponent::getName)
+        .filter(name -> !PATCHABLE_FIELDS.contains(name))
         .collect(Collectors.toUnmodifiableSet());
     private static final String DEFAULT_OFFSET_STR = "0";
     private static final String DEFAULT_LIMIT_STR = "100";
@@ -454,10 +461,16 @@ public class MCRUsers {
         summary = "Patches an existing user by ID",
         description = "Applies a JSON patch (RFC 6902) to the detailed view of the user. "
             + "Patchable paths are /name, /email, /passwordHint, /locked, /validUntil, /attributes, /owner and /roles. "
-            + "replace also works on a patchable field without a value, remove on such a field has no effect. "
+            + "replace also works on a patchable field without a value, remove on such a field has no effect, "
+            + "test, copy and move from such a field fail. "
+            + "After the patch, locked must be true or false, so it cannot be removed or set to null. "
             + "The password hint is not part of the detailed view and cannot be read by the patch: "
-            + "it is kept unless the patch adds, replaces or removes /passwordHint. "
-            + "Replacing the whole document does not change the stored password hint.",
+            + "it is kept unless the patch sets or removes /passwordHint with add, replace, remove, copy or move. "
+            + "Operations that target other paths, such as /id, /lastLogin, /owns, /password or unknown fields, "
+            + "are rejected; test and copy from /id, /lastLogin and /owns are allowed. "
+            + "When the whole document is replaced, id may be omitted or null but not changed, lastLogin and owns "
+            + "are ignored, and all other patchable fields are replaced: omitted fields are cleared, locked must be "
+            + "given, and the stored password hint is kept unless the new document contains passwordHint.",
         security = @SecurityRequirement(name = PERMISSION_MANAGE_USER),
         requestBody = @RequestBody(
             required = true,
@@ -496,17 +509,20 @@ public class MCRUsers {
         try {
             MCRUserService.MCRUserPatchSource source = userService.getPatchSource(userId);
             JsonNode operations = objectMapper.valueToTree(patch);
-            JsonNode user = objectMapper.valueToTree(source.user());
+            JsonNode original = objectMapper.valueToTree(source.user());
+            JsonNode user = original;
             for (JsonNode operation : operations) {
+                requirePatchablePaths(operation);
                 user = applyOperation(user, operation);
             }
             if (!user.isObject()) {
                 throw new MCRUserValidationException("patched user must be a JSON object");
             }
-            MCRUserPatchState state = objectMapper.treeToValue(user, MCRUserPatchState.class);
-            if (state.password() != null) {
-                throw new MCRUserValidationException("Password cannot be patched");
+            requireOnlyPatchableChanges(original, user);
+            if (!user.path(FIELD_LOCKED).isBoolean()) {
+                throw new MCRUserValidationException("locked must be true or false");
             }
+            MCRUserPatchState state = objectMapper.treeToValue(user, MCRUserPatchState.class);
             String passwordHint = user.has(FIELD_PASSWORD_HINT) ? state.passwordHint()
                 : removesPasswordHint(operations) ? null : source.passwordHint();
             userService.updateUser(userId, state.toUpdateRequest(passwordHint));
@@ -523,7 +539,8 @@ public class MCRUsers {
     private static JsonNode applyOperation(JsonNode user, JsonNode operation) throws IOException, JsonPatchException {
         String op = operation.path("op").asText();
         String path = operation.path("path").asText();
-        boolean missingField = PATCHABLE_POINTERS.contains(path) && !user.has(path.substring(1));
+        boolean missingField = path.startsWith("/") && PATCHABLE_FIELDS.contains(path.substring(1))
+            && !user.has(path.substring(1));
         if (missingField && "remove".equals(op)) {
             return user;
         }
@@ -532,6 +549,43 @@ public class MCRUsers {
             effective.put("op", "add");
         }
         return JsonPatch.fromJson(JsonNodeFactory.instance.arrayNode().add(effective)).apply(user);
+    }
+
+    private static void requirePatchablePaths(JsonNode operation) {
+        String op = operation.path("op").asText();
+        String path = operation.path("path").asText();
+        String from = operation.path("from").asText();
+        String rejected = switch (op) {
+            case "add", "replace" -> path.isEmpty() || isPatchable(path) ? null : path;
+            case "remove", "copy" -> isPatchable(path) ? null : path;
+            case "move" -> isPatchable(from) ? (isPatchable(path) ? null : path) : from;
+            default -> null;
+        };
+        if (rejected != null) {
+            String pointer = rejected.isEmpty() ? "\"\"" : rejected;
+            throw new MCRUserValidationException("Operation " + op + " on " + pointer + " is not allowed");
+        }
+    }
+
+    private static boolean isPatchable(String pointer) {
+        if (!pointer.startsWith("/")) {
+            return false;
+        }
+        String field = pointer.substring(1).split("/", 2)[0];
+        return PATCHABLE_FIELDS.contains(field);
+    }
+
+    private static void requireOnlyPatchableChanges(JsonNode original, JsonNode patched) {
+        for (Map.Entry<String, JsonNode> property : patched.properties()) {
+            String field = property.getKey();
+            if (FIELD_ID.equals(field)) {
+                if (!property.getValue().isNull() && !property.getValue().equals(original.path(FIELD_ID))) {
+                    throw new MCRUserValidationException(field + " cannot be patched");
+                }
+            } else if (!READ_ONLY_FIELDS.contains(field) && !PATCHABLE_FIELDS.contains(field)) {
+                throw new MCRUserValidationException(field + " is not a field of a user");
+            }
+        }
     }
 
     private static boolean removesPasswordHint(JsonNode operations) {
@@ -650,16 +704,16 @@ public class MCRUsers {
      * before converting it to a {@link MCRUpdateUserRequest}. The stored password hint is never part of the patched
      * JSON, so {@code passwordHint} is only present if the patch sets it.
      *
-     * <p>Unknown fields are ignored during deserialization to allow patching a full
-     * {@link org.mycore.user.restapi.v2.dto.MCRUserDetail} response (which contains
-     * read-only fields like {@code id} or {@code lastLogin}).
+     * <p>Unknown fields are ignored during deserialization because the patched JSON still contains the read-only
+     * fields of {@link org.mycore.user.restapi.v2.dto.MCRUserDetail} like {@code id} or {@code lastLogin}.
+     * Changes to {@code id} and fields that are neither patchable nor read-only are rejected before
+     * deserialization, {@code lastLogin} and {@code owns} are ignored.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     protected record MCRUserPatchState(
         String name,
         String email,
         String passwordHint,
-        String password,
         boolean locked,
         Instant validUntil,
         Map<String, String> attributes,
