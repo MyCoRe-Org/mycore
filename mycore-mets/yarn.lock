@@ -31,17 +31,10 @@
   dependencies:
     "@types/angular" "*"
 
-"@types/angular@*":
-  version "1.8.5"
-  resolved "https://registry.yarnpkg.com/@types/angular/-/angular-1.8.5.tgz#71c7d3581898f1863100eeed9d25bb737a8e1062"
-  integrity sha512-tifGGLxuKOEl7Z1BoAkZKpu+eEyfZ/0Ugm5imM+D1Vj+QzuhPQS0icI34laN3CLbksyfZQPGTQa0i+jjZdpiLw==
-
-"@types/angular@1.6.18":
-  version "1.6.18"
-  resolved "https://registry.yarnpkg.com/@types/angular/-/angular-1.6.18.tgz#1df57e3c8b1f1fe629f58f4f1f2269bf57be91a8"
-  integrity sha512-BZW2QjWyr6mbji1liIceUeryvmrpX37fC6Rel6MG9s0BeWMpvOrTHcHcB/8f2oII9R/k/ZNXDBorp+tDhTWTBg==
-  dependencies:
-    "@types/jquery" "*"
+"@types/angular@*", "@types/angular@1.8.9":
+  version "1.8.9"
+  resolved "https://registry.yarnpkg.com/@types/angular/-/angular-1.8.9.tgz#d1ae3e87a67f72342d55ff26e611df83df0fb176"
+  integrity sha512-Z0HukqZkx0fotsV3QO00yqU9NzcQI+tMcrum+8MvfB4ePqCawZctF/gz6QiuII+T1ax+LitNoPx/eICTgnF4sg==
 
 "@types/babel-types@*", "@types/babel-types@^7.0.0":
   version "7.0.11"
@@ -59,18 +52,6 @@
   version "2.5.52"
   resolved "https://registry.yarnpkg.com/@types/jasmine/-/jasmine-2.5.52.tgz#6ea5435d5c71562296e63ef27a4718f94f2fbb13"
   integrity sha512-UPh5iFLlmAJ0W1jbzKyVMAC4CmvZAA6wxA9ES+SrzWvUxi5ZZfptxiIAdC6JeYlwRJLDilL3ckq4pzW1J3mngg==
-
-"@types/jquery@*":
-  version "3.5.18"
-  resolved "https://registry.yarnpkg.com/@types/jquery/-/jquery-3.5.18.tgz#2a4979866954e601361ddc62ea304c9e46311b77"
-  integrity sha512-sNm7O6LECFhHmF+3KYo6QIl2fIbjlPYa0PDgDQwfOaEJzwpK20Eub9Ke7VKkGsSJ2K0HUR50S266qYzRX4GlSw==
-  dependencies:
-    "@types/sizzle" "*"
-
-"@types/sizzle@*":
-  version "2.3.3"
-  resolved "https://registry.yarnpkg.com/@types/sizzle/-/sizzle-2.3.3.tgz#ff5e2f1902969d305225a047c8a0fd5c915cebef"
-  integrity sha512-JYM8x9EGF163bEyhdJBpR2QX1R5naCJHC8ucJylJ3w9/CVBaskdQ8WqBf8MmQrd1kRvp/a4TS8HJ+bxzR7ZJYQ==
 
 JSONStream@^1.3.4:
   version "1.3.5"
@@ -187,10 +168,10 @@ angular-resource@1.6.0:
   resolved "https://registry.yarnpkg.com/angular-resource/-/angular-resource-1.6.0.tgz#b8c162de7839c5e58fa6b55e901469ec654af0e6"
   integrity sha512-UfLL+KnGRutM3uZzSYMAhfLDAJBiyEaDMbh0FOuDbtgviBE7Vxnw6GmTkH21AxNQV13mJgTCB8m/8JY+6C6DXg==
 
-angular@1.6.0:
-  version "1.6.0"
-  resolved "https://registry.yarnpkg.com/angular/-/angular-1.6.0.tgz#16c5edebd0a342046bd5281cca2decf04c40df76"
-  integrity sha512-2iYr9Jkh2HNQjKUnsF48ej+BdB93VA98blnc5t5XvaxPntjGKj4Lu1juZC+i7/5g8w7FeJ/dSSCuij2XquxrJQ==
+angular@1.8.3:
+  version "1.8.3"
+  resolved "https://registry.yarnpkg.com/angular/-/angular-1.8.3.tgz#851ad75d5163c105a7e329555ef70c90aa706894"
+  integrity sha512-5qjkWIQQVsHj4Sb5TcEs4WZWpFeVFHXwxEBHUhrny41D8UrBAd6T/6nPPAsLngJCReIOqi95W3mxdveveutpZw==
 
 ansi-escapes@^4.2.1:
   version "4.3.2"
