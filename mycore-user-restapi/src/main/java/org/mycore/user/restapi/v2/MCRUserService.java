@@ -141,6 +141,18 @@ public class MCRUserService {
     }
 
     /**
+     * Returns the data of the user with the given ID that a JSON patch is applied to.
+     *
+     * @param userId the ID of the user
+     * @return the detailed view of the user together with its password hint
+     * @throws MCRUserNotFoundException if no user with the given ID exists
+     */
+    public MCRUserPatchSource getPatchSource(String userId) {
+        MCRUser user = getUserOrThrow(userId);
+        return new MCRUserPatchSource(userDtoMapper.toDetail(user, getOwns(user)), user.getHint());
+    }
+
+    /**
      * Returns a paginated standard view of users matching the given filter.
      *
      * @param filter the filter criteria, may contain null values
@@ -489,6 +501,18 @@ public class MCRUserService {
     public record MCRUserPage<T>(
         List<T> users,
         long total
+    ) {
+    }
+
+    /**
+     * The data of a user that a JSON patch is applied to.
+     *
+     * @param user the detailed view of the user
+     * @param passwordHint the password hint, which is not part of the detailed view
+     */
+    public record MCRUserPatchSource(
+        MCRUserDetail user,
+        String passwordHint
     ) {
     }
 

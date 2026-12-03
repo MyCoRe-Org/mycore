@@ -187,6 +187,25 @@ public class MCRUserServiceTest {
     }
 
     @Test
+    void getPatchSourceShouldReturnDetailAndPasswordHint() {
+        MCRUser user = mock(MCRUser.class);
+        MCRUserDetail detail = mock(MCRUserDetail.class);
+        List<MCRUser> ownedUsers = List.of();
+        when(user.getHint()).thenReturn("hint");
+
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            mgr.when(() -> MCRUserManager.getUser("alice")).thenReturn(user);
+            mgr.when(() -> MCRUserManager.listUsers(user)).thenReturn(ownedUsers);
+            when(userDtoMapper.toDetail(user, ownedUsers)).thenReturn(detail);
+
+            MCRUserService.MCRUserPatchSource source = userService.getPatchSource("alice");
+
+            assertEquals(detail, source.user());
+            assertEquals("hint", source.passwordHint());
+        }
+    }
+
+    @Test
     void getUserStandardShouldReturnMappedStandard() {
         MCRUser user = mock(MCRUser.class);
         MCRUserStandard standard = mock(MCRUserStandard.class);
