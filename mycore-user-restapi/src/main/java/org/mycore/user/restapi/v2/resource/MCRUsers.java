@@ -191,7 +191,7 @@ public class MCRUsers {
     public Response createUser(MCRCreateUserRequest createUserDto) {
         try {
             String userId = userService.createUser(createUserDto).id();
-            return Response.created(uriInfo.getAbsolutePathBuilder().path(userId).build()).build();
+            return Response.created(uriInfo.getAbsolutePathBuilder().path("{id}").build(userId)).build();
         } catch (MCRUserValidationException e) {
             throw new BadRequestException(e);
         } catch (MCRUserAlreadyExistsException e) {
