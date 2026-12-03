@@ -61,6 +61,7 @@ public class MCRRestV2App extends MCRJerseyRestApp {
         register(MCRNoFormDataPutFilter.class);
         register(MCRDropSessionFilter.class);
         register(MCRExceptionMapper.class);
+        register(MCRJsonProcessingExceptionInterceptor.class);
         register(MCRErrorResponseMediaTypeFilter.class);
         register(MCRApiDraftFilter.class);
         //after removing the following line, test if json output from MCRRestClassification is still OK

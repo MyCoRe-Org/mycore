@@ -22,6 +22,8 @@ final class MCRErrorCodeConstants {
 
     public static final String API_NO_PERMISSION = "API_NO_PERMISSION";
 
+    public static final String INVALID_REQUEST_BODY = "INVALID_REQUEST_BODY";
+
     //Classification
     public static final String MCRCLASS_NOT_FOUND = "MCRCLASS_NOT_FOUND";
 
