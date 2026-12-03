@@ -26,9 +26,9 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.function.BiConsumer;
 
-import org.glassfish.jersey.CommonProperties;
 import org.glassfish.jersey.jackson.JacksonFeature;
 import org.glassfish.jersey.server.ResourceConfig;
+import org.glassfish.jersey.server.ServerProperties;
 import org.glassfish.jersey.test.JerseyTest;
 import org.junit.Test;
 
@@ -197,7 +197,7 @@ public class MCRJsonProcessingExceptionInterceptorTest {
             if (jerseyJackson) {
                 register(JacksonFeature.class);
             } else {
-                property(CommonProperties.FEATURE_AUTO_DISCOVERY_DISABLE, true);
+                property(ServerProperties.FEATURE_AUTO_DISCOVERY_DISABLE, true);
             }
         }
     }
