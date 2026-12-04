@@ -374,7 +374,7 @@ public class MCRCategLinkServiceImpl implements MCRCategLinkService {
 
     @Override
     public boolean hasLink(MCRCategory mcrCategory) {
-        return !checkForLinks(mcrCategory).isEmpty();
+        return Boolean.TRUE.equals(checkForLinks(mcrCategory).get(mcrCategory.getId()));
     }
 
     @Override

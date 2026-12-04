@@ -23,7 +23,6 @@ import java.io.Serial;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -467,17 +466,21 @@ public class MCRMailer extends MCRServlet {
     private static MimeBodyPart toMimeBodyPart(String part)
         throws MessagingException, URISyntaxException, MalformedURLException {
         MimeBodyPart mimeBodyPart = new MimeBodyPart();
-        URL url = new URI(part).toURL();
-        DataSource source = new URLDataSource(url);
+        URI uri = new URI(part);
+        DataSource source = new URLDataSource(uri.toURL());
         mimeBodyPart.setDataHandler(new DataHandler(source));
-        String fileName = url.getPath();
+        mimeBodyPart.setFileName(getFileName(uri));
+        return mimeBodyPart;
+    }
+
+    static String getFileName(URI uri) {
+        String fileName = uri.isOpaque() ? uri.getSchemeSpecificPart() : uri.getPath();
         if (fileName.contains("\\")) {
             fileName = fileName.substring(fileName.lastIndexOf('\\') + 1);
         } else if (fileName.contains("/")) {
             fileName = fileName.substring(fileName.lastIndexOf('/') + 1);
         }
-        mimeBodyPart.setFileName(fileName);
-        return mimeBodyPart;
+        return fileName;
     }
 
     /**
