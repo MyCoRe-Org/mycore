@@ -24,3 +24,13 @@ jobs:
     secrets:
       MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
       MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+
+  downstream:
+    needs: deploy
+    if: github.event_name == 'push'
+    uses: MyCoRe-Org/github-workflows/.github/workflows/dispatch-downstream.yml@v1
+    with:
+      targets: |
+        MyCoRe-Org/mir maven-snapshot.yml
+    secrets:
+      DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
