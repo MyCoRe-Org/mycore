@@ -1,0 +1,27 @@
+name: Maven Snapshot Deploy
+
+on:
+  push:
+    branches:
+      - main
+      - '[0-9][0-9][0-9][0-9].[0-9][0-9].x'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    concurrency:
+      group: snapshot-deploy-${{ github.repository }}-${{ github.ref_name }}
+      cancel-in-progress: true
+    uses: MyCoRe-Org/github-workflows/.github/workflows/maven-deploy.yml@v1
+    with:
+      java-version: '25'
+      setup-browser: true
+      project-setup: false
+      maven-opts: '-Dorg.slf4j.simpleLogger.showDateTime=true -Dorg.slf4j.simpleLogger.dateTimeFormat=HH:mm:ss,SSS'
+      build-args: '-Plocal-testing'
+    secrets:
+      MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+      MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
