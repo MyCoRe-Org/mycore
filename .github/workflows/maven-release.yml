@@ -27,8 +27,9 @@ jobs:
       dependency-property: ''
       release-assets: ''
       setup-browser: true
+      project-setup: true
       maven-opts: '-Xmx1024M -Xss128M'
-      prepare-args: '-Plocal-testing -Dlog4j.configurationFile=../ci/log4j2.xml'
+      prepare-args: '-Plocal-testing'
     secrets:
       MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
       MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}

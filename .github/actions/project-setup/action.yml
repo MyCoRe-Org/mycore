@@ -1,0 +1,9 @@
+name: Project Setup
+description: Point log4j of tests and in-process Jetty to ci/log4j2.xml, which needs an absolute path.
+
+runs:
+  using: composite
+  steps:
+    - name: Set the log4j configuration
+      shell: bash
+      run: echo "MAVEN_ARGS=-Dlog4j.configurationFile=$GITHUB_WORKSPACE/ci/log4j2.xml" >> "$GITHUB_ENV"

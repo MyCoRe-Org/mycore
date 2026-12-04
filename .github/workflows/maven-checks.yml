@@ -15,9 +15,10 @@ jobs:
     with:
       java-version: '17'
       setup-browser: true
+      project-setup: true
       maven-opts: '-Xmx1024M -Xss128M'
       maven-args: |
-        --batch-mode -T2 -Plocal-testing -Dlog4j.configurationFile=../ci/log4j2.xml install
+        --batch-mode -T2 -Plocal-testing install
         --batch-mode -T1C javadoc:javadoc
       failure-logs: |
         ./**/surefire-reports
