@@ -20,6 +20,11 @@ package org.mycore.iview.tests.controller;
 
 import java.util.Locale;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.openqa.selenium.By;
+import org.openqa.selenium.ElementNotInteractableException;
+import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebDriver;
 
 /**
@@ -30,6 +35,8 @@ public class ImageOverviewController extends SideBarController {
 
     public static final String IMAGE_OVERVIEW_SELECTOR = "imageOverview";
 
+    private static final Logger LOGGER = LogManager.getLogger();
+
     /**
      * @param webdriver
      */
@@ -38,20 +45,25 @@ public class ImageOverviewController extends SideBarController {
     }
 
     /**
-     * builds xpath for and calls function {@link SideBarController#clickElementByXpath(String)}
+     * builds xpath for and clicks the thumbnail of the image. The click is repeated until the image is marked as
+     * selected, because a click on a thumbnail may get lost while the image overview is still being shown. The
+     * thumbnail is clicked without an own wait, so the selection wait is the only one.
      * @param orderLabel
      */
     public void clickImageByOrder(String orderLabel) {
-        clickElementByXpath(
-            String.format(Locale.ROOT, "//div[@class=\"caption\" and contains(text(),\"%s\")]", orderLabel));
-        awaitImageSelected(orderLabel);
-    }
-
-    /**
-     * Waits until the image with the given <b>orderLabel</b> is marked as selected.
-     */
-    public void awaitImageSelected(String orderLabel) {
-        waitUntil(orderLabel + " to be selected", () -> isImageSelected(orderLabel));
+        String xpath = String.format(Locale.ROOT, "//div[@class=\"caption\" and contains(text(),\"%s\")]",
+            orderLabel);
+        waitUntil(orderLabel + " to be selected", () -> {
+            try {
+                if (isImageSelected(orderLabel)) {
+                    return true;
+                }
+                getDriver().findElement(By.xpath(xpath)).click();
+            } catch (StaleElementReferenceException | ElementNotInteractableException e) {
+                LOGGER.debug("Selecting {} failed, retrying", orderLabel, e);
+            }
+            return false;
+        });
     }
 
     /**
