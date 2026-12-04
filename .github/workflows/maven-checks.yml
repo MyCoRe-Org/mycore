@@ -1,0 +1,28 @@
+name: Pull Request Checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    concurrency:
+      group: pr-checks-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    uses: MyCoRe-Org/github-workflows/.github/workflows/maven-build.yml@v1
+    with:
+      java-version: '17'
+      setup-browser: true
+      project-setup: true
+      maven-opts: '-Xmx1024M -Xss128M'
+      maven-args: |
+        --batch-mode -T2 -Plocal-testing install
+        --batch-mode -T1C javadoc:javadoc
+      failure-logs: |
+        ./**/surefire-reports
+        ./**/failsafe-reports
+        ./**/screenshots
+        ./**/*error*.log
+        ./**/*test.log
