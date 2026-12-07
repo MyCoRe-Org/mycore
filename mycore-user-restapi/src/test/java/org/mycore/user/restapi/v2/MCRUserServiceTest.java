@@ -479,6 +479,18 @@ class MCRUserServiceTest {
     }
 
     @Test
+    void updateUserShouldRejectMissingLocked() {
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, null, null, null, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectBlankAttributeName() {
+        Map<String, List<String>> attributes = Map.of(" ", List.of("value"));
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
+    }
+
+    @Test
     void updateUserShouldRejectTooLongAttributeName() {
         Map<String, List<String>> attributes = Map.of("x".repeat(129), List.of("value"));
 
