@@ -447,7 +447,8 @@ class MCRUserServiceTest {
 
     @Test
     void updateUserShouldRejectMissingRequest() {
-        assertThrows(MCRUserValidationException.class, () -> userService.updateUser("alice", (MCRUpdateUserRequest) null));
+        assertThrows(MCRUserValidationException.class,
+            () -> userService.updateUser("alice", (MCRUpdateUserRequest) null));
         verifyNoInteractions(userDtoMapper);
     }
 
