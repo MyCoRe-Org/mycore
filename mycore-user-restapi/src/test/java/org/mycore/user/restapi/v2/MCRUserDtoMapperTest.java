@@ -40,6 +40,7 @@ import org.mycore.user.restapi.v2.dto.MCRUserDetail;
 import org.mycore.user.restapi.v2.dto.MCRUserStandard;
 import org.mycore.user.restapi.v2.dto.MCRUserSummary;
 import org.mycore.user2.MCRUser;
+import org.mycore.user2.MCRUserAttribute;
 import org.mycore.user2.MCRUserExtension;
 
 @MyCoReTest
@@ -174,9 +175,31 @@ public class MCRUserDtoMapperTest {
 
         MCRUserStandard standard = mapper.toStandard(user);
 
-        assertEquals(1, standard.attributes().size());
-        assertNotNull(standard.attributes().get("foo"));
-        assertEquals("bar", standard.attributes().get("foo"));
+        assertEquals(Map.of("foo", List.of("bar")), standard.attributes());
+    }
+
+    @Test
+    void toStandardShouldMapMultiValuedAttributes() {
+        MCRUser user = buildUser("john");
+        user.getAttributes().add(new MCRUserAttribute("id_orcid", "0000-0002"));
+        user.getAttributes().add(new MCRUserAttribute("id_orcid", "0000-0001"));
+        user.setUserAttribute("foo", "bar");
+
+        MCRUserStandard standard = mapper.toStandard(user);
+
+        assertEquals(Map.of("foo", List.of("bar"), "id_orcid", List.of("0000-0001", "0000-0002")),
+            standard.attributes());
+    }
+
+    @Test
+    void toDetailShouldMapMultiValuedAttributes() {
+        MCRUser user = buildUser("john");
+        user.getAttributes().add(new MCRUserAttribute("id_orcid", "0000-0001"));
+        user.getAttributes().add(new MCRUserAttribute("id_orcid", "0000-0002"));
+
+        MCRUserDetail detail = mapper.toDetail(user, List.of());
+
+        assertEquals(Map.of("id_orcid", List.of("0000-0001", "0000-0002")), detail.attributes());
     }
 
     @Test
@@ -258,13 +281,28 @@ public class MCRUserDtoMapperTest {
 
         MCRUpdateUserRequest request = new MCRUpdateUserRequest(
             "John Doe", null, null, null, false, null,
-            Map.of("new", "value"), null, List.of());
+            Map.of("new", List.of("value")), null, List.of());
 
         MCRUser result = mapper.applyUpdate(user, request, null);
 
         assertEquals(1, result.getAttributes().size());
         assertNotNull(result.getUserAttribute("new"));
         assertNull(result.getUserAttribute("old"));
+    }
+
+    @Test
+    void applyUpdateShouldSetAllValuesOfAttribute() {
+        MCRUser user = buildUser("john");
+        user.setUserAttribute("id_orcid", "0000-0001");
+
+        MCRUpdateUserRequest request = new MCRUpdateUserRequest(
+            "John Doe", null, null, null, false, null,
+            Map.of("id_orcid", List.of("0000-0001", "0000-0002")), null, List.of());
+
+        MCRUser result = mapper.applyUpdate(user, request, null);
+
+        assertEquals(List.of("0000-0001", "0000-0002"),
+            result.getAttributes().stream().map(MCRUserAttribute::getValue).toList());
     }
 
     private MCRUser buildUser(String userId) {

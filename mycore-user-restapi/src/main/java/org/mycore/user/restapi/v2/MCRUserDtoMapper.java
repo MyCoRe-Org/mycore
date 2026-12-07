@@ -20,6 +20,7 @@ package org.mycore.user.restapi.v2;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -124,7 +125,7 @@ public class MCRUserDtoMapper {
     }
 
     private void applyCommon(MCRUser user, String name, String email, String passwordHint, boolean locked,
-        Instant validUntil, List<String> roles, Map<String, String> attributes, MCRUser owner) {
+        Instant validUntil, List<String> roles, Map<String, List<String>> attributes, MCRUser owner) {
         user.setRealName(name);
         user.setEMail(email);
         user.setHint(passwordHint);
@@ -134,7 +135,8 @@ public class MCRUserDtoMapper {
             roles.forEach(user::assignRole);
         }
         if (attributes != null) {
-            attributes.forEach(user::setUserAttribute);
+            attributes.forEach((attributeName, values) -> values
+                .forEach(value -> user.getAttributes().add(new MCRUserAttribute(attributeName, value))));
         }
         user.setOwner(owner);
     }
@@ -146,11 +148,12 @@ public class MCRUserDtoMapper {
         ).toList();
     }
 
-    private Map<String, String> toAttributeMap(MCRUser user) {
+    private Map<String, List<String>> toAttributeMap(MCRUser user) {
         return user.getAttributes().stream()
-            .collect(Collectors.toMap(
+            .collect(Collectors.groupingBy(
                 MCRUserAttribute::getName,
-                MCRUserAttribute::getValue
+                LinkedHashMap::new,
+                Collectors.mapping(MCRUserAttribute::getValue, Collectors.toList())
             ));
     }
 

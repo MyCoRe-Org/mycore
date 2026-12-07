@@ -326,16 +326,21 @@ public class MCRUserService {
         }
     }
 
-    private static void validateAttributes(Map<String, String> attributes) {
+    private static void validateAttributes(Map<String, List<String>> attributes) {
         if (attributes == null) {
             return;
         }
-        attributes.forEach((name, value) -> {
+        attributes.forEach((name, values) -> {
             validateText("attribute name", name, MAX_ATTRIBUTE_NAME_LENGTH);
-            if (value == null) {
+            if (values == null || values.isEmpty()) {
                 throw new MCRUserValidationException("attribute " + name + " must have a value");
             }
-            validateText("attribute " + name, value, MAX_TEXT_LENGTH);
+            for (String value : values) {
+                if (value == null) {
+                    throw new MCRUserValidationException("attribute " + name + " must not have a null value");
+                }
+                validateText("attribute " + name, value, MAX_TEXT_LENGTH);
+            }
         });
     }
 

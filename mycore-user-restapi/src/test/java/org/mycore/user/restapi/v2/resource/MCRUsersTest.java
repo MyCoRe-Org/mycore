@@ -487,6 +487,40 @@ class MCRUsersTest {
         assertThrows(NotFoundException.class, () -> patchResource.patchUser("nobody", patch));
     }
 
+    @Test
+    void patchUserShouldAddValueToAttribute() throws Exception {
+        MCRUserDetail detail = new MCRUserDetail("alice", "Alice", null, null, false, null,
+            Map.of("id_orcid", List.of("0000-0001")), null, List.of(), List.of());
+        MCRUpdateUserRequest request = patchUser(detail, null,
+            "[{\"op\":\"add\",\"path\":\"/attributes/id_orcid/-\",\"value\":\"0000-0002\"}]");
+
+        assertEquals(Map.of("id_orcid", List.of("0000-0001", "0000-0002")), request.attributes());
+    }
+
+    @Test
+    void patchUserShouldRemoveValueOfAttribute() throws Exception {
+        MCRUserDetail detail = new MCRUserDetail("alice", "Alice", null, null, false, null,
+            Map.of("id_orcid", List.of("0000-0001", "0000-0002"), "foo", List.of("bar")), null, List.of(),
+            List.of());
+        MCRUpdateUserRequest request =
+            patchUser(detail, null, "[{\"op\":\"remove\",\"path\":\"/attributes/id_orcid/0\"}]");
+
+        assertEquals(Map.of("id_orcid", List.of("0000-0002"), "foo", List.of("bar")), request.attributes());
+    }
+
+    @Test
+    void patchUserShouldAddAttribute() throws Exception {
+        MCRUpdateUserRequest request = patchAlice(null,
+            "[{\"op\":\"add\",\"path\":\"/attributes/foo\",\"value\":[\"bar\"]}]");
+
+        assertEquals(Map.of("foo", List.of("bar")), request.attributes());
+    }
+
+    @Test
+    void patchUserShouldRejectSingleValuedAttribute() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"add\",\"path\":\"/attributes/foo\",\"value\":\"bar\"}]");
+    }
+
     private static MCRUserDetail alice() {
         return new MCRUserDetail("alice", "Alice", null, null, false, null, Map.of(), null, List.of(), List.of());
     }

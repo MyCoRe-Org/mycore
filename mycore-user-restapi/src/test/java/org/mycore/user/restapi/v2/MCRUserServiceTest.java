@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -385,8 +386,22 @@ class MCRUserServiceTest {
 
     @Test
     void updateUserShouldRejectAttributeWithoutValue() {
-        Map<String, String> attributes = new HashMap<>();
+        Map<String, List<String>> attributes = new HashMap<>();
         attributes.put("orcid", null);
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectAttributeWithEmptyValues() {
+        Map<String, List<String>> attributes = Map.of("orcid", List.of());
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectAttributeWithNullValue() {
+        Map<String, List<String>> attributes = Map.of("orcid", Arrays.asList("a", null));
 
         assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
     }
@@ -400,7 +415,7 @@ class MCRUserServiceTest {
 
     @Test
     void createUserShouldRejectAttributeWithoutValue() {
-        Map<String, String> attributes = new HashMap<>();
+        Map<String, List<String>> attributes = new HashMap<>();
         attributes.put("orcid", null);
         MCRCreateUserRequest request =
             new MCRCreateUserRequest("alice", null, null, "secret", null, false, null, attributes, null, null);
@@ -453,14 +468,14 @@ class MCRUserServiceTest {
 
     @Test
     void updateUserShouldRejectTooLongAttributeName() {
-        Map<String, String> attributes = Map.of("x".repeat(129), "value");
+        Map<String, List<String>> attributes = Map.of("x".repeat(129), List.of("value"));
 
         assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
     }
 
     @Test
     void updateUserShouldRejectTooLongAttributeValue() {
-        Map<String, String> attributes = Map.of("orcid", "x".repeat(256));
+        Map<String, List<String>> attributes = Map.of("orcid", List.of("x".repeat(256)));
 
         assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
     }
