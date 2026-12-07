@@ -229,7 +229,8 @@ class MCRUsersTest {
 
     @Test
     void patchUserShouldKeepPasswordHint() throws Exception {
-        MCRUpdateUserRequest request = patchAlice("hint", "[{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]");
+        MCRUpdateUserRequest request =
+            patchAlice("hint", "[{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]");
 
         assertEquals("Bob", request.name());
         assertEquals("hint", request.passwordHint());
@@ -295,8 +296,9 @@ class MCRUsersTest {
 
     @Test
     void patchUserShouldAllowReadingPasswordHintSetByPatch() throws Exception {
-        MCRUpdateUserRequest request = patchAlice("hint", "[{\"op\":\"add\",\"path\":\"/passwordHint\",\"value\":\"x\"},"
-            + "{\"op\":\"test\",\"path\":\"/passwordHint\",\"value\":\"x\"}]");
+        MCRUpdateUserRequest request =
+            patchAlice("hint", "[{\"op\":\"add\",\"path\":\"/passwordHint\",\"value\":\"x\"},"
+                + "{\"op\":\"test\",\"path\":\"/passwordHint\",\"value\":\"x\"}]");
 
         assertEquals("x", request.passwordHint());
     }
