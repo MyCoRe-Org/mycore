@@ -31,7 +31,7 @@ import java.util.Map;
  * @param email         the email address of the user
  * @param password      the password of the user
  * @param passwordHint  a hint for the user in case the password is forgotten, or {@code null}
- * @param locked        whether the user should be locked
+ * @param locked        whether the user should be locked, must not be {@code null}
  * @param validUntil    the date until the user is valid, or {@code null} if unlimited
  * @param attributes    the user attributes, or {@code null}
  * @param owner         the ID of the user that owns this user, or {@code null} if independent
@@ -42,7 +42,7 @@ public record MCRUpdateUserRequest(
     String email,
     String password,
     String passwordHint,
-    boolean locked,
+    Boolean locked,
     Instant validUntil,
     Map<String, String> attributes,
     String owner,

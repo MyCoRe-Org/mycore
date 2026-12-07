@@ -257,6 +257,9 @@ public class MCRUserService {
     }
 
     private static void validateUpdateRequest(MCRUpdateUserRequest request) {
+        if (request.locked() == null) {
+            throw new MCRUserValidationException("locked is required");
+        }
         if (request.password() != null) {
             validatePassword(request.password());
         }
@@ -308,6 +311,9 @@ public class MCRUserService {
             return;
         }
         attributes.forEach((name, value) -> {
+            if (name.isBlank()) {
+                throw new MCRUserValidationException("attribute name must not be empty");
+            }
             validateText("attribute name", name, MAX_ATTRIBUTE_NAME_LENGTH);
             if (value == null) {
                 throw new MCRUserValidationException("attribute " + name + " must have a value");
