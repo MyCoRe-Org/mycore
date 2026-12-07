@@ -22,6 +22,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 /**
  * Request body for creating a new user.
  *
@@ -33,17 +35,17 @@ import java.util.Map;
  * @param email         the email address of the user
  * @param password      the password of the user
  * @param passwordHint  a hint for the user in case the password is forgotten, or {@code null}
- * @param locked        whether the user should be locked initially
+ * @param locked        whether the user should be locked initially, {@code false} if missing
  * @param validUntil    the date until the user is valid, or {@code null} if unlimited
  * @param attributes    the user attributes with all values of each name, or {@code null}
  * @param owner         the ID of the user that owns this user, or {@code null} if independent
  * @param roles         the roles to assign to the user, or {@code null}
  */
 public record MCRCreateUserRequest(
-    String id,
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String id,
     String name,
     String email,
-    String password,
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String password,
     String passwordHint,
     boolean locked,
     Instant validUntil,

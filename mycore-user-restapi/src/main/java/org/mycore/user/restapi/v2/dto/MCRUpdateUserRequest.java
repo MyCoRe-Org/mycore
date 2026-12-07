@@ -22,6 +22,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 /**
  * Request body for updating an existing user.
  *
@@ -46,7 +48,7 @@ public record MCRUpdateUserRequest(
     String email,
     String password,
     String passwordHint,
-    Boolean locked,
+    @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Boolean locked,
     Instant validUntil,
     Map<String, List<String>> attributes,
     String owner,
