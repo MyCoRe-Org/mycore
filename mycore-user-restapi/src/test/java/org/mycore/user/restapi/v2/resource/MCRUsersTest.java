@@ -197,45 +197,21 @@ class MCRUsersTest {
         Response response = resource.updateUser("alice", dto);
 
         assertEquals(204, response.getStatus());
-        verify(userService).updateUser("alice", dto);
-    }
-
-    @Test
-    void updateUserShouldKeepPasswordHintWhenMissing() {
-        when(userService.getPasswordHint("alice")).thenReturn("hint");
-        MCRUpdateUserRequest dto = new MCRUpdateUserRequest("Bob", null, null, null, false, null, Map.of(), null,
-            List.of());
-
-        resource.updateUser("alice", dto);
-
-        ArgumentCaptor<MCRUpdateUserRequest> captor = ArgumentCaptor.forClass(MCRUpdateUserRequest.class);
-        verify(userService).updateUser(eq("alice"), captor.capture());
-        assertEquals("Bob", captor.getValue().name());
-        assertEquals("hint", captor.getValue().passwordHint());
-    }
-
-    @Test
-    void updateUserShouldReplacePasswordHint() {
-        MCRUpdateUserRequest dto = new MCRUpdateUserRequest("Bob", null, null, "new hint", false, null, Map.of(),
-            null, List.of());
-
-        resource.updateUser("alice", dto);
-
-        verify(userService).updateUser("alice", dto);
-        verify(userService, never()).getPasswordHint(any());
+        verify(userService).updateUser("alice", dto, true);
     }
 
     @Test
     void updateUserShouldThrowNotFoundWhenUserMissing() {
-        when(userService.getPasswordHint("nobody")).thenThrow(new MCRUserNotFoundException("nobody"));
+        MCRUpdateUserRequest dto = buildUpdateUserRequest();
+        when(userService.updateUser("nobody", dto, true)).thenThrow(new MCRUserNotFoundException("nobody"));
 
-        assertThrows(NotFoundException.class, () -> resource.updateUser("nobody", buildUpdateUserRequest()));
+        assertThrows(NotFoundException.class, () -> resource.updateUser("nobody", dto));
     }
 
     @Test
     void updateUserShouldThrowBadRequestWhenBodyNull() {
         assertThrows(BadRequestException.class, () -> resource.updateUser("alice", null));
-        verify(userService, never()).updateUser(any(), any(MCRUpdateUserRequest.class));
+        verify(userService, never()).updateUser(any(), any(MCRUpdateUserRequest.class), eq(true));
     }
 
     @Test
