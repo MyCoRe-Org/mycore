@@ -129,6 +129,17 @@ public class MCRUserService {
     }
 
     /**
+     * Returns the password hint of the user with the given ID.
+     *
+     * @param userId the ID of the user
+     * @return the password hint, or {@code null} if none is set
+     * @throws MCRUserNotFoundException if no user with the given ID exists
+     */
+    public String getPasswordHint(String userId) {
+        return getUserOrThrow(userId).getHint();
+    }
+
+    /**
      * Returns the data of the user with the given ID that a JSON patch is applied to.
      *
      * @param userId the ID of the user

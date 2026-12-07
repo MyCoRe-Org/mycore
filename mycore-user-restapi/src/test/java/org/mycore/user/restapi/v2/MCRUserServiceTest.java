@@ -175,6 +175,27 @@ class MCRUserServiceTest {
     }
 
     @Test
+    void getPasswordHintShouldReturnHint() {
+        MCRUser user = mock(MCRUser.class);
+        when(user.getHint()).thenReturn("hint");
+
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            mgr.when(() -> MCRUserManager.getUser("alice")).thenReturn(user);
+
+            assertEquals("hint", userService.getPasswordHint("alice"));
+        }
+    }
+
+    @Test
+    void getPasswordHintShouldThrowNotFoundWhenUserMissing() {
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            mgr.when(() -> MCRUserManager.getUser("nobody")).thenReturn(null);
+
+            assertThrows(MCRUserNotFoundException.class, () -> userService.getPasswordHint("nobody"));
+        }
+    }
+
+    @Test
     void getUserStandardShouldReturnMappedStandard() {
         MCRUser user = mock(MCRUser.class);
         MCRUserStandard standard = mock(MCRUserStandard.class);

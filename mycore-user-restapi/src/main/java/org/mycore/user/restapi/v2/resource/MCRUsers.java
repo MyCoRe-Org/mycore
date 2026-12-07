@@ -383,6 +383,9 @@ public class MCRUsers {
      */
     @Operation(
         summary = "Updates an existing user by ID",
+        description = "Replaces the data of the user. "
+            + "The password and the password hint are not part of the user views and are kept if they are missing "
+            + "or null. To remove the password hint, use PATCH with remove on /passwordHint.",
         security = @SecurityRequirement(name = PERMISSION_MANAGE_USER),
         requestBody = @RequestBody(
             required = true,
@@ -412,8 +415,11 @@ public class MCRUsers {
     @MCRRequireTransaction
     @MCRRestRequiredPermission(PERMISSION_MANAGE_USER)
     public Response updateUser(@PathParam(PARAM_USER_ID) String userId, MCRUpdateUserRequest updateUserDto) {
+        if (updateUserDto == null) {
+            throw new BadRequestException("request body is required");
+        }
         try {
-            userService.updateUser(userId, updateUserDto);
+            userService.updateUser(userId, keepPasswordHint(userId, updateUserDto));
             return Response.noContent().build();
         } catch (MCRUserNotFoundException e) {
             throw new NotFoundException(e);
@@ -499,6 +505,15 @@ public class MCRUsers {
         } catch (IOException | JsonPatchException e) {
             throw new BadRequestException("Cannot patch user: " + e.getMessage(), e);
         }
+    }
+
+    private MCRUpdateUserRequest keepPasswordHint(String userId, MCRUpdateUserRequest request) {
+        if (request.passwordHint() != null) {
+            return request;
+        }
+        return new MCRUpdateUserRequest(request.name(), request.email(), request.password(),
+            userService.getPasswordHint(userId), request.locked(), request.validUntil(), request.attributes(),
+            request.owner(), request.roles());
     }
 
     private static JsonNode applyOperation(JsonNode user, JsonNode operation) throws IOException, JsonPatchException {
