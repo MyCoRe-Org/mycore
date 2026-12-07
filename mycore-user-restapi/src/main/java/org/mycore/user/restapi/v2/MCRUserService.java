@@ -129,6 +129,18 @@ public class MCRUserService {
     }
 
     /**
+     * Returns the data of the user with the given ID that a JSON patch is applied to.
+     *
+     * @param userId the ID of the user
+     * @return the detailed view of the user together with its password hint
+     * @throws MCRUserNotFoundException if no user with the given ID exists
+     */
+    public MCRUserPatchSource getPatchSource(String userId) {
+        MCRUser user = getUserOrThrow(userId);
+        return new MCRUserPatchSource(userDtoMapper.toDetail(user, getOwns(user)), user.getHint());
+    }
+
+    /**
      * Returns a paginated standard view of users matching the given filter.
      *
      * @param filter the filter criteria, may contain null values
@@ -174,14 +186,30 @@ public class MCRUserService {
      * @throws MCRUserValidationException if the updated user data is invalid
      */
     public MCRUserDetail updateUser(String userId, MCRUpdateUserRequest updateUserRequest) {
+        return updateUser(userId, updateUserRequest, false);
+    }
+
+    /**
+     * Updates the user with the given ID.
+     *
+     * @param userId the ID of the user to update
+     * @param updateUserRequest the request containing the updated user data
+     * @param keepPasswordHint whether a password hint of {@code null} keeps the stored hint instead of removing it
+     * @return the updated user as a detailed view
+     * @throws MCRUserNotFoundException if no user with the given ID exists
+     * @throws MCRUserValidationException if the updated user data is invalid
+     */
+    public MCRUserDetail updateUser(String userId, MCRUpdateUserRequest updateUserRequest, boolean keepPasswordHint) {
         validateUpdateRequest(updateUserRequest);
         MCRUser user = getUserOrThrow(userId);
-        MCRUser owner = Optional.ofNullable(updateUserRequest.owner()).map(this::getUserOrThrow).orElse(null);
-        MCRUser updated = userDtoMapper.applyUpdate(user, updateUserRequest, owner);
+        MCRUpdateUserRequest request = keepPasswordHint && updateUserRequest.passwordHint() == null
+            ? withPasswordHint(updateUserRequest, user.getHint()) : updateUserRequest;
+        MCRUser owner = Optional.ofNullable(request.owner()).map(this::getUserOrThrow).orElse(null);
+        MCRUser updated = userDtoMapper.applyUpdate(user, request, owner);
         try {
             MCRUserManager.updateUser(updated);
-            if (updateUserRequest.password() != null) {
-                MCRUserManager.setPassword(updated, updateUserRequest.password());
+            if (request.password() != null) {
+                MCRUserManager.setPassword(updated, request.password());
             }
         } catch (MCRException e) {
             throw new MCRUserValidationException(user.getUserName(), e.getMessage(), e);
@@ -208,6 +236,11 @@ public class MCRUserService {
         List<T> page = users.stream().map(mapper).toList();
         long size = MCRUserManager.countUsers(filter.idPattern, filter.realm, filter.namePattern, filter.mailPattern);
         return new MCRUserPage<>(page, size);
+    }
+
+    private static MCRUpdateUserRequest withPasswordHint(MCRUpdateUserRequest request, String passwordHint) {
+        return new MCRUpdateUserRequest(request.name(), request.email(), request.password(), passwordHint,
+            request.locked(), request.validUntil(), request.attributes(), request.owner(), request.roles());
     }
 
     private MCRUser getUserOrThrow(String userId) {
@@ -303,6 +336,18 @@ public class MCRUserService {
     public record MCRUserPage<T>(
         List<T> users,
         long total
+    ) {
+    }
+
+    /**
+     * The data of a user that a JSON patch is applied to.
+     *
+     * @param user the detailed view of the user
+     * @param passwordHint the password hint, which is not part of the detailed view
+     */
+    public record MCRUserPatchSource(
+        MCRUserDetail user,
+        String passwordHint
     ) {
     }
 
