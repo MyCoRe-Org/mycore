@@ -393,10 +393,22 @@ class MCRUserServiceTest {
     }
 
     @Test
-    void updateUserShouldRejectAttributeWithEmptyValues() {
-        Map<String, List<String>> attributes = Map.of("orcid", List.of());
+    void updateUserShouldAcceptAttributeWithEmptyValues() {
+        MCRUpdateUserRequest request =
+            new MCRUpdateUserRequest(null, null, null, null, false, null, Map.of("orcid", List.of()), null, null);
+        MCRUser existing = mock(MCRUser.class);
+        MCRUserDetail detail = mock(MCRUserDetail.class);
 
-        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            mgr.when(() -> MCRUserManager.getUser("alice")).thenReturn(existing);
+            when(existing.getUserName()).thenReturn("alice");
+            when(userDtoMapper.applyUpdate(existing, request, null)).thenReturn(existing);
+            mgr.when(() -> MCRUserManager.listUsers(existing)).thenReturn(List.of());
+            when(userDtoMapper.toDetail(existing, List.of())).thenReturn(detail);
+
+            assertEquals(detail, userService.updateUser("alice", request));
+            mgr.verify(() -> MCRUserManager.updateUser(existing));
+        }
     }
 
     @Test

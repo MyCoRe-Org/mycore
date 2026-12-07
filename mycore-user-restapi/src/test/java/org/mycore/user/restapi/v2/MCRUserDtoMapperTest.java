@@ -291,6 +291,20 @@ public class MCRUserDtoMapperTest {
     }
 
     @Test
+    void applyUpdateShouldRemoveAttributeWithEmptyValues() {
+        MCRUser user = buildUser("john");
+        user.setUserAttribute("id_orcid", "0000-0001");
+
+        MCRUpdateUserRequest request = new MCRUpdateUserRequest(
+            "John Doe", null, null, null, false, null,
+            Map.of("id_orcid", List.of()), null, List.of());
+
+        MCRUser result = mapper.applyUpdate(user, request, null);
+
+        assertTrue(result.getAttributes().isEmpty());
+    }
+
+    @Test
     void applyUpdateShouldSetAllValuesOfAttribute() {
         MCRUser user = buildUser("john");
         user.setUserAttribute("id_orcid", "0000-0001");

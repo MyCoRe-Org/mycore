@@ -31,7 +31,7 @@ import java.util.Map;
  * @param lastLogin     the date of the last login or {@code null} if never logged in
  * @param locked        whether the user is locked
  * @param validUntil    the date until the user is valid, or {@code null} if unlimited
- * @param attributes    the user attributes with all values of each name, excluding system attributes
+ * @param attributes    the user attributes with all values of each name, sorted, excluding system attributes
  * @param owner         the ID of the user that owns this user, or {@code null} if independent
  * @param roles         the roles assigned to the user
  * @param owns          the IDs of users owned by this user

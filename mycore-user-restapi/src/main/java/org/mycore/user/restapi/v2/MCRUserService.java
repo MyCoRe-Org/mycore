@@ -332,8 +332,8 @@ public class MCRUserService {
         }
         attributes.forEach((name, values) -> {
             validateText("attribute name", name, MAX_ATTRIBUTE_NAME_LENGTH);
-            if (values == null || values.isEmpty()) {
-                throw new MCRUserValidationException("attribute " + name + " must have a value");
+            if (values == null) {
+                throw new MCRUserValidationException("attribute " + name + " must have a list of values");
             }
             for (String value : values) {
                 if (value == null) {

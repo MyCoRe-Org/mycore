@@ -28,6 +28,9 @@ import java.util.Map;
  * <p>All fields are required and will completely replace the existing user data, except for the password and the
  * password hint, which are kept if they are {@code null}.
  *
+ * <p>Attribute values are stored sorted and without duplicates, an attribute with an empty list of values is
+ * removed.
+ *
  * @param name          the real name of the user
  * @param email         the email address of the user
  * @param password      the password of the user, or {@code null} to keep the current one

@@ -25,6 +25,9 @@ import java.util.Map;
 /**
  * Request body for creating a new user.
  *
+ * <p>Attribute values are stored sorted and without duplicates, an attribute with an empty list of values is not
+ * stored.
+ *
  * @param id            the unique ID of the new user
  * @param name          the real name of the user
  * @param email         the email address of the user

@@ -32,7 +32,7 @@ import java.util.Map;
  * @param validUntil    the date until the user is valid, or {@code null} if unlimited
  * @param roles         the roles assigned to the user
  * @param owner         the ID of the user that owns this user, or {@code null} if independent
- * @param attributes    the user attributes with all values of each name, excluding system attributes
+ * @param attributes    the user attributes with all values of each name, sorted, excluding system attributes
  */
 public record MCRUserStandard(
     String id,

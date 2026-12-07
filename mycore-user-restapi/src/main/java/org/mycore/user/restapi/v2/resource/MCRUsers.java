@@ -392,7 +392,8 @@ public class MCRUsers {
         summary = "Updates an existing user by ID",
         description = "Replaces the data of the user. "
             + "The password and the password hint are not part of the user views and are kept if they are missing "
-            + "or null. To remove the password hint, use PATCH with remove on /passwordHint.",
+            + "or null. To remove the password hint, use PATCH with remove on /passwordHint. "
+            + "Attribute values are stored sorted and without duplicates, an attribute with an empty list is removed.",
         security = @SecurityRequirement(name = PERMISSION_MANAGE_USER),
         requestBody = @RequestBody(
             required = true,
@@ -449,6 +450,7 @@ public class MCRUsers {
         description = "Applies a JSON patch (RFC 6902) to the detailed view of the user. "
             + "Patchable paths are /name, /email, /passwordHint, /locked, /validUntil, /attributes, /owner and /roles. "
             + "Each attribute is a list of values, e.g. add on /attributes/id_orcid/- adds a value. "
+            + "The values are stored sorted and without duplicates, an attribute with an empty list is removed. "
             + "replace also works on a patchable field without a value, remove on such a field has no effect, "
             + "test, copy and move from such a field fail. "
             + "After the patch, locked must be true or false, so it cannot be removed or set to null. "

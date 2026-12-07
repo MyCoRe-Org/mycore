@@ -509,6 +509,16 @@ class MCRUsersTest {
     }
 
     @Test
+    void patchUserShouldAllowRemovingLastValueOfAttribute() throws Exception {
+        MCRUserDetail detail = new MCRUserDetail("alice", "Alice", null, null, false, null,
+            Map.of("id_orcid", List.of("0000-0001")), null, List.of(), List.of());
+        MCRUpdateUserRequest request =
+            patchUser(detail, null, "[{\"op\":\"remove\",\"path\":\"/attributes/id_orcid/0\"}]");
+
+        assertEquals(Map.of("id_orcid", List.of()), request.attributes());
+    }
+
+    @Test
     void patchUserShouldAddAttribute() throws Exception {
         MCRUpdateUserRequest request = patchAlice(null,
             "[{\"op\":\"add\",\"path\":\"/attributes/foo\",\"value\":[\"bar\"]}]");
