@@ -18,7 +18,9 @@
 
 package org.mycore.user.restapi.v2;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -31,6 +33,7 @@ import org.mycore.user.restapi.v2.dto.MCRUpdateUserRequest;
 import org.mycore.user.restapi.v2.dto.MCRUserDetail;
 import org.mycore.user.restapi.v2.dto.MCRUserStandard;
 import org.mycore.user.restapi.v2.dto.MCRUserSummary;
+import org.mycore.user2.MCRRole;
 import org.mycore.user2.MCRRoleManager;
 import org.mycore.user2.MCRUser;
 import org.mycore.user2.MCRUserManager;
@@ -42,6 +45,14 @@ import org.mycore.user2.MCRUserManager;
  * via separate view types ({@link MCRUserStandard}, {@link MCRUserDetail}, {@link MCRUserSummary}).
  */
 public class MCRUserService {
+
+    private static final Instant MIN_VALID_UNTIL = Instant.parse("0001-01-01T00:00:00Z");
+
+    private static final Instant MAX_VALID_UNTIL = Instant.parse("9999-12-31T23:59:59.999Z");
+
+    private static final int MAX_TEXT_LENGTH = 255;
+
+    private static final int MAX_ATTRIBUTE_NAME_LENGTH = 128;
 
     private final MCRUserDtoMapper userDtoMapper;
 
@@ -81,8 +92,9 @@ public class MCRUserService {
      * @throws MCRUserValidationException if the user data is invalid
      */
     public MCRUserDetail createUser(MCRCreateUserRequest createUserRequest) {
+        requireRequest(createUserRequest);
         validateCreateRequest(createUserRequest);
-        MCRUser owner = MCRUserManager.getUser(createUserRequest.owner());
+        MCRUser owner = Optional.ofNullable(createUserRequest.owner()).map(this::getUserOrThrow).orElse(null);
         MCRUser user = userDtoMapper.toDomain(createUserRequest, owner);
         try {
             MCRUserManager.createUser(user);
@@ -197,6 +209,7 @@ public class MCRUserService {
      * @throws MCRUserValidationException if the updated user data is invalid
      */
     public MCRUserDetail updateUser(String userId, MCRUpdateUserRequest updateUserRequest) {
+        requireRequest(updateUserRequest);
         validateUpdateRequest(updateUserRequest);
         MCRUser user = getUserOrThrow(userId);
         MCRUser owner = Optional.ofNullable(updateUserRequest.owner()).map(this::getUserOrThrow).orElse(null);
@@ -242,26 +255,41 @@ public class MCRUserService {
         return MCRUserManager.listUsers(user);
     }
 
+    private static void requireRequest(Object request) {
+        if (request == null) {
+            throw new MCRUserValidationException("request body is required");
+        }
+    }
+
     private static void validateCreateRequest(MCRCreateUserRequest request) {
         if (request.id() == null || request.id().isBlank()) {
             throw new MCRUserValidationException("id is required");
         }
+        validateText("id", request.id(), MAX_TEXT_LENGTH);
         if (MCRUserManager.exists(request.id())) {
             throw new MCRUserAlreadyExistsException(request.id());
         }
         validatePassword(request.password());
+        validateText("name", request.name(), MAX_TEXT_LENGTH);
+        validateText("passwordHint", request.passwordHint(), MAX_TEXT_LENGTH);
         validateOwner(request.owner());
         validateRoles(request.roles());
         validateEmail(request.email());
+        validateAttributes(request.attributes());
+        validateValidUntil(request.validUntil());
     }
 
     private static void validateUpdateRequest(MCRUpdateUserRequest request) {
         if (request.password() != null) {
             validatePassword(request.password());
         }
+        validateText("name", request.name(), MAX_TEXT_LENGTH);
+        validateText("passwordHint", request.passwordHint(), MAX_TEXT_LENGTH);
         validateOwner(request.owner());
         validateRoles(request.roles());
         validateEmail(request.email());
+        validateAttributes(request.attributes());
+        validateValidUntil(request.validUntil());
     }
 
     private static void validatePassword(String password) {
@@ -281,15 +309,58 @@ public class MCRUserService {
             return;
         }
         for (String role : roles) {
-            if (MCRRoleManager.getRole(role) == null) {
+            if (role == null || role.isBlank()) {
+                throw new MCRUserValidationException("role must not be empty");
+            }
+            if (getRole(role) == null) {
                 throw new MCRUserValidationException("role " + role + " does not exist");
             }
+        }
+    }
+
+    private static MCRRole getRole(String role) {
+        try {
+            return MCRRoleManager.getRole(role);
+        } catch (IllegalArgumentException e) {
+            throw new MCRUserValidationException("role " + role + " is invalid", e);
+        }
+    }
+
+    private static void validateAttributes(Map<String, String> attributes) {
+        if (attributes == null) {
+            return;
+        }
+        attributes.forEach((name, value) -> {
+            validateText("attribute name", name, MAX_ATTRIBUTE_NAME_LENGTH);
+            if (value == null) {
+                throw new MCRUserValidationException("attribute " + name + " must have a value");
+            }
+            validateText("attribute " + name, value, MAX_TEXT_LENGTH);
+        });
+    }
+
+    private static void validateValidUntil(Instant validUntil) {
+        if (validUntil != null && (validUntil.isBefore(MIN_VALID_UNTIL) || validUntil.isAfter(MAX_VALID_UNTIL))) {
+            throw new MCRUserValidationException("validUntil is out of range");
         }
     }
 
     private static void validateEmail(String email) {
         if (email != null && !email.contains("@")) {
             throw new MCRUserValidationException("email is invalid");
+        }
+        validateText("email", email, MAX_TEXT_LENGTH);
+    }
+
+    private static void validateText(String field, String value, int maxLength) {
+        if (value == null) {
+            return;
+        }
+        if (value.length() > maxLength) {
+            throw new MCRUserValidationException(field + " must not be longer than " + maxLength + " characters");
+        }
+        if (value.indexOf('\u0000') >= 0) {
+            throw new MCRUserValidationException(field + " must not contain NUL characters");
         }
     }
 

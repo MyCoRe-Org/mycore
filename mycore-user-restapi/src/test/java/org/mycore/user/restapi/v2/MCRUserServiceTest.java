@@ -29,7 +29,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +50,7 @@ import org.mycore.user.restapi.v2.dto.MCRUpdateUserRequest;
 import org.mycore.user.restapi.v2.dto.MCRUserDetail;
 import org.mycore.user.restapi.v2.dto.MCRUserStandard;
 import org.mycore.user.restapi.v2.dto.MCRUserSummary;
+import org.mycore.user2.MCRRoleManager;
 import org.mycore.user2.MCRUser;
 import org.mycore.user2.MCRUserManager;
 
@@ -81,6 +86,7 @@ class MCRUserServiceTest {
             assertEquals(expectedDetail, result);
             verify(userDtoMapper).toDomain(request, null);
             mgr.verify(() -> MCRUserManager.createUser(domainUser));
+            mgr.verify(() -> MCRUserManager.getUser((String) null), never());
             verify(userDtoMapper).toDetail(domainUser, ownedUsers);
         }
     }
@@ -356,5 +362,122 @@ class MCRUserServiceTest {
             mgr.verify(() -> MCRUserManager.deleteUser((String) any()), never());
             mgr.verify(() -> MCRUserManager.deleteUser((MCRUser) any()), never());
         }
+    }
+
+    @Test
+    void updateUserShouldRejectNullRole() {
+        List<String> roles = new ArrayList<>();
+        roles.add(null);
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, null, null, roles));
+    }
+
+    @Test
+    void updateUserShouldRejectMalformedRole() {
+        try (MockedStatic<MCRRoleManager> roleManager = mockStatic(MCRRoleManager.class)) {
+            roleManager.when(() -> MCRRoleManager.getRole("a:b:c"))
+                .thenThrow(new IllegalArgumentException("CategoryId is ambiguous: a:b:c"));
+
+            assertUpdateRejected(
+                new MCRUpdateUserRequest(null, null, null, null, false, null, null, null, List.of("a:b:c")));
+        }
+    }
+
+    @Test
+    void updateUserShouldRejectAttributeWithoutValue() {
+        Map<String, String> attributes = new HashMap<>();
+        attributes.put("orcid", null);
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectValidUntilOutOfRange() {
+        Instant validUntil = Instant.parse("+1000000000-01-01T00:00:00Z");
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, validUntil, null, null, null));
+    }
+
+    @Test
+    void createUserShouldRejectAttributeWithoutValue() {
+        Map<String, String> attributes = new HashMap<>();
+        attributes.put("orcid", null);
+        MCRCreateUserRequest request =
+            new MCRCreateUserRequest("alice", null, null, "secret", null, false, null, attributes, null, null);
+
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            mgr.when(() -> MCRUserManager.exists("alice")).thenReturn(false);
+
+            assertThrows(MCRUserValidationException.class, () -> userService.createUser(request));
+            mgr.verify(() -> MCRUserManager.createUser(any()), never());
+        }
+    }
+
+    @Test
+    void createUserShouldRejectMissingRequest() {
+        assertThrows(MCRUserValidationException.class, () -> userService.createUser(null));
+        verifyNoInteractions(userDtoMapper);
+    }
+
+    @Test
+    void updateUserShouldRejectMissingRequest() {
+        assertThrows(MCRUserValidationException.class, () -> userService.updateUser("alice", (MCRUpdateUserRequest) null));
+        verifyNoInteractions(userDtoMapper);
+    }
+
+    @Test
+    void updateUserShouldRejectValidUntilAfterYear9999() {
+        Instant validUntil = Instant.parse("+10000-01-01T00:00:00Z");
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, validUntil, null, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectTooLongName() {
+        String name = "x".repeat(256);
+
+        assertUpdateRejected(new MCRUpdateUserRequest(name, null, null, null, false, null, null, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectTooLongEmail() {
+        String email = "a@" + "x".repeat(254);
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, email, null, null, false, null, null, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectNulInPasswordHint() {
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, "a\u0000b", false, null, null, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectTooLongAttributeName() {
+        Map<String, String> attributes = Map.of("x".repeat(129), "value");
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
+    }
+
+    @Test
+    void updateUserShouldRejectTooLongAttributeValue() {
+        Map<String, String> attributes = Map.of("orcid", "x".repeat(256));
+
+        assertUpdateRejected(new MCRUpdateUserRequest(null, null, null, null, false, null, attributes, null, null));
+    }
+
+    @Test
+    void createUserShouldRejectTooLongId() {
+        MCRCreateUserRequest request = buildCreateUserRequest("x".repeat(256), "secret");
+
+        assertThrows(MCRUserValidationException.class, () -> userService.createUser(request));
+        verifyNoInteractions(userDtoMapper);
+    }
+
+    private void assertUpdateRejected(MCRUpdateUserRequest request) {
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            assertThrows(MCRUserValidationException.class, () -> userService.updateUser("alice", request));
+            mgr.verify(() -> MCRUserManager.updateUser(any()), never());
+        }
+        verifyNoInteractions(userDtoMapper);
     }
 }

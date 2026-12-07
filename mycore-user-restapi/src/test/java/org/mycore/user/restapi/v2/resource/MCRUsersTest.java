@@ -521,6 +521,19 @@ class MCRUsersTest {
         return exception;
     }
 
+    @Test
+    void createUserShouldEncodeIdInLocation() throws Exception {
+        MCRCreateUserRequest dto = buildCreateUserRequest("a{b} c");
+        MCRUserDetail detail = mock(MCRUserDetail.class);
+        when(detail.id()).thenReturn("a{b} c");
+        when(userService.createUser(dto)).thenReturn(detail);
+        when(uriInfo.getAbsolutePathBuilder()).thenReturn(UriBuilder.fromUri("http://localhost/api/v2/users"));
+
+        Response response = resource.createUser(dto);
+
+        assertEquals("http://localhost/api/v2/users/a%7Bb%7D%20c", response.getLocation().toString());
+    }
+
     private void setField(Object target, String fieldName, Object value) throws Exception {
         Field field = target.getClass().getDeclaredField(fieldName);
         field.setAccessible(true);
