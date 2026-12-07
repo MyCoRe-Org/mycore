@@ -19,9 +19,13 @@
 package org.mycore.user.restapi.v2;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -34,6 +38,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -175,27 +180,6 @@ class MCRUserServiceTest {
     }
 
     @Test
-    void getPasswordHintShouldReturnHint() {
-        MCRUser user = mock(MCRUser.class);
-        when(user.getHint()).thenReturn("hint");
-
-        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
-            mgr.when(() -> MCRUserManager.getUser("alice")).thenReturn(user);
-
-            assertEquals("hint", userService.getPasswordHint("alice"));
-        }
-    }
-
-    @Test
-    void getPasswordHintShouldThrowNotFoundWhenUserMissing() {
-        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
-            mgr.when(() -> MCRUserManager.getUser("nobody")).thenReturn(null);
-
-            assertThrows(MCRUserNotFoundException.class, () -> userService.getPasswordHint("nobody"));
-        }
-    }
-
-    @Test
     void getUserStandardShouldReturnMappedStandard() {
         MCRUser user = mock(MCRUser.class);
         MCRUserStandard standard = mock(MCRUserStandard.class);
@@ -303,6 +287,21 @@ class MCRUserServiceTest {
     }
 
     @Test
+    void updateUserShouldKeepPasswordHintWhenMissing() {
+        assertEquals("stored", updateAliceWithPasswordHint(null, true));
+    }
+
+    @Test
+    void updateUserShouldReplacePasswordHintWhenKept() {
+        assertEquals("new", updateAliceWithPasswordHint("new", true));
+    }
+
+    @Test
+    void updateUserShouldRemovePasswordHintWhenNotKept() {
+        assertNull(updateAliceWithPasswordHint(null, false));
+    }
+
+    @Test
     void updateUserShouldThrowNotFoundWhenUserMissing() {
         try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
             mgr.when(() -> MCRUserManager.getUser("ghost")).thenReturn(null);
@@ -355,6 +354,27 @@ class MCRUserServiceTest {
 
             mgr.verify(() -> MCRUserManager.deleteUser((String) any()), never());
             mgr.verify(() -> MCRUserManager.deleteUser((MCRUser) any()), never());
+        }
+    }
+
+    private String updateAliceWithPasswordHint(String passwordHint, boolean keepPasswordHint) {
+        MCRUpdateUserRequest request =
+            new MCRUpdateUserRequest("Alice", null, null, passwordHint, false, null, null, null, null);
+        MCRUser existing = mock(MCRUser.class);
+        lenient().when(existing.getHint()).thenReturn("stored");
+
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            mgr.when(() -> MCRUserManager.getUser("alice")).thenReturn(existing);
+            when(existing.getUserName()).thenReturn("alice");
+            when(userDtoMapper.applyUpdate(eq(existing), any(MCRUpdateUserRequest.class), isNull()))
+                .thenReturn(existing);
+
+            userService.updateUser("alice", request, keepPasswordHint);
+
+            ArgumentCaptor<MCRUpdateUserRequest> captor = ArgumentCaptor.forClass(MCRUpdateUserRequest.class);
+            verify(userDtoMapper).applyUpdate(eq(existing), captor.capture(), isNull());
+            assertEquals("Alice", captor.getValue().name());
+            return captor.getValue().passwordHint();
         }
     }
 }

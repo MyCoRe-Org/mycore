@@ -426,7 +426,7 @@ public class MCRUsers {
             throw new BadRequestException("request body is required");
         }
         try {
-            userService.updateUser(userId, keepPasswordHint(userId, updateUserDto));
+            userService.updateUser(userId, updateUserDto, true);
             return Response.noContent().build();
         } catch (MCRUserNotFoundException e) {
             throw new NotFoundException(e);
@@ -521,15 +521,6 @@ public class MCRUsers {
         } catch (IOException | JsonPatchException e) {
             throw new BadRequestException("Cannot patch user: " + e.getMessage(), e);
         }
-    }
-
-    private MCRUpdateUserRequest keepPasswordHint(String userId, MCRUpdateUserRequest request) {
-        if (request.passwordHint() != null) {
-            return request;
-        }
-        return new MCRUpdateUserRequest(request.name(), request.email(), request.password(),
-            userService.getPasswordHint(userId), request.locked(), request.validUntil(), request.attributes(),
-            request.owner(), request.roles());
     }
 
     private static JsonNode applyOperation(JsonNode user, JsonNode operation) throws IOException, JsonPatchException {
