@@ -81,9 +81,7 @@ public class MCRAbstractEndpoint {
     protected void activate(Session session) {
         MCRSessionMgr.unlock();
         String mcrSessionKey = MCRServlet.ATTR_MYCORE_SESSION;
-        Optional<MCRSession> optionalSession = ((MCRSessionResolver) session.getUserProperties()
-            .get(mcrSessionKey))
-            .resolveSession();
+        Optional<MCRSession> optionalSession = resolveMCRSession(session);
         if (optionalSession.isPresent()) {
             MCRSession mcrSession = optionalSession.get();
             MCRSessionMgr.setCurrentSession(mcrSession);
@@ -94,6 +92,20 @@ public class MCRAbstractEndpoint {
                         + " property key %s.",
                     session.getId(), mcrSessionKey));
         }
+    }
+
+    /**
+     * Resolves the mycore session bound to the given websocket session.
+     *
+     * @param session the websocket session
+     * @return the mycore session or {@link Optional#empty()} if no mycore session was bound during handshake or if
+     * it was closed in the meantime (e.g. timeout or session steal attempt)
+     */
+    protected static Optional<MCRSession> resolveMCRSession(Session session) {
+        return Optional.ofNullable(session.getUserProperties().get(MCRServlet.ATTR_MYCORE_SESSION))
+            .filter(MCRSessionResolver.class::isInstance)
+            .map(MCRSessionResolver.class::cast)
+            .flatMap(MCRSessionResolver::resolveSession);
     }
 
     /**

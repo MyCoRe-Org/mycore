@@ -14,6 +14,8 @@ class MockTransport implements WebCliTransportClient {
 
   connect = vi.fn();
 
+  dispose = vi.fn();
+
   getKnownCommands = vi.fn();
 
   run = vi.fn();
@@ -275,5 +277,83 @@ describe('useWebCliTransport', () => {
     wrapper = null;
 
     expect(clearIntervalFn).toHaveBeenCalledWith(42);
+  });
+
+  it('tracks the connection state and keeps the server error policy after a reconnect', async () => {
+    const transport = new MockTransport();
+    wrapper = mount(createHarness({
+      continueIfOneFails: () => true,
+      runtime: {
+        createTransport: () => transport,
+      },
+    }));
+    const vm = (wrapper.vm as unknown) as {
+      connectionState: string;
+      liveStatus: string;
+      setRefresh(value: boolean): void;
+    };
+    expect(vm.connectionState).toBe('connecting');
+
+    transport.emit({ type: 'connection', state: 'open', reconnected: false });
+    expect(vm.connectionState).toBe('open');
+    vm.setRefresh(false);
+    transport.setContinueIfOneFails.mockClear();
+    transport.stopLog.mockClear();
+
+    transport.emit({ type: 'connection', state: 'reconnecting' });
+    await nextTick();
+    expect(vm.connectionState).toBe('reconnecting');
+    expect(vm.liveStatus).toContain('Reconnecting');
+
+    transport.emit({ type: 'connection', state: 'open', reconnected: true });
+    await nextTick();
+    expect(vm.connectionState).toBe('open');
+    expect(transport.setContinueIfOneFails).not.toHaveBeenCalled();
+    expect(transport.stopLog).toHaveBeenCalledTimes(1);
+    expect(vm.liveStatus).toContain('restored');
+
+    // silent reconnect after a command batch: logging is paused again, but nothing is announced
+    transport.stopLog.mockClear();
+    vm.liveStatus = 'Executed command demo.';
+    transport.emit({ type: 'connection', state: 'open', reconnected: true });
+    await nextTick();
+    expect(transport.stopLog).toHaveBeenCalledTimes(1);
+    expect(vm.liveStatus).toBe('Executed command demo.');
+  });
+
+  it('treats a missing permission after a successful start as an expired session', async () => {
+    const transport = new MockTransport();
+    wrapper = mount(createHarness({
+      runtime: {
+        createTransport: () => transport,
+      },
+    }));
+    const vm = (wrapper.vm as unknown) as {
+      connectionState: string;
+      permissionError: string;
+    };
+
+    transport.emit({ type: 'commandList', value: [] });
+    // reconnected into a new guest session
+    transport.emit({ type: 'noPermission' });
+    await nextTick();
+
+    expect(vm.connectionState).toBe('sessionExpired');
+    expect(vm.permissionError).toBe('');
+    expect(transport.dispose).toHaveBeenCalled();
+  });
+
+  it('disposes the transport on unmount', () => {
+    const transport = new MockTransport();
+    wrapper = mount(createHarness({
+      runtime: {
+        createTransport: () => transport,
+      },
+    }));
+
+    wrapper.unmount();
+    wrapper = null;
+
+    expect(transport.dispose).toHaveBeenCalledTimes(1);
   });
 });

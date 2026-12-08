@@ -7,6 +7,7 @@ export function installBrowserMocks(page: Page): Promise<void> {
       readyState = MockWebSocket.OPEN;
       onmessage = null;
       onopen = null;
+      onclose = null;
 
       constructor() {
         queueMicrotask(() => {
@@ -14,8 +15,17 @@ export function installBrowserMocks(page: Page): Promise<void> {
         });
       }
 
+      close() {
+        this.readyState = 3;
+      }
+
       send(message) {
         const payload = JSON.parse(message);
+        if (payload.type === 'ping') {
+          queueMicrotask(() => {
+            this.onmessage?.({ data: JSON.stringify({ type: 'pong' }) });
+          });
+        }
         if (payload.type === 'getKnownCommands') {
           queueMicrotask(() => {
             this.onmessage?.({
