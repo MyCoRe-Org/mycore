@@ -18,6 +18,8 @@
 
 package org.mycore.webtools.processing.socket.impl;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -69,11 +71,14 @@ class MCRProcessableMessage extends MCRWebSocketMessage {
         this.status = processable.getStatus().toString();
         this.createTime = processable.getCreateTime().toEpochMilli();
 
-        if (!processable.isCreated()) {
-            this.startTime = processable.getStartTime().toEpochMilli();
-            if (processable.isDone()) {
-                this.endTime = processable.getEndTime().toEpochMilli();
-                this.took = processable.took().toMillis();
+        // other MCRProcessable implementations may not guarantee that the times are set together with the status
+        Instant start = processable.isCreated() ? null : processable.getStartTime();
+        if (start != null) {
+            this.startTime = start.toEpochMilli();
+            Instant end = processable.isDone() ? processable.getEndTime() : null;
+            if (end != null) {
+                this.endTime = end.toEpochMilli();
+                this.took = Duration.between(start, end).toMillis();
             }
         }
         Throwable error = processable.getError();

@@ -246,9 +246,11 @@ public class MCRCommandUtils {
         return objectIds
             .stream()
             .filter(filter)
+            .peek(id -> LOGGER.debug("Checking {}", id))
             .map(MCRObjectID::getInstance)
             .filter(mcrBase -> !xPathExpression.evaluate(mapper.apply(mcrBase).createXML()).isEmpty())
             .map(MCRObjectID::toString)
+            .peek(id -> LOGGER.info("XPath matches {}", id))
             .toList();
 
     }

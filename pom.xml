@@ -99,7 +99,7 @@ Applications based on MyCoRe use a common core, which provides the functionality
     <verapdf.version>1.30.2</verapdf.version>
     <vis-network.version>10.0.3</vis-network.version>
     <xalan.version>2.7.3</xalan.version>
-    <xsonify.version>1.1.1</xsonify.version>
+    <xsonify.version>1.2.1</xsonify.version>
     <yarn.install.args>--mutex network</yarn.install.args>
     <zookeeper.version>3.9.6</zookeeper.version>
   </properties>
