@@ -246,7 +246,7 @@ public class MCRWebCLIContainer {
 
         volatile String currentCommand;
 
-        boolean continueIfOneFails;
+        volatile boolean continueIfOneFails;
 
         boolean stopLogs;
 
@@ -511,6 +511,8 @@ public class MCRWebCLIContainer {
             this.webSocketSession = webSocketSession;
             startLogging(false);
             sendCurrentCommand();
+            // may have been changed by "cancel on error" or "skip on error" while no client was connected
+            setContinueIfOneFails(continueIfOneFails, true);
             startSendingCommandQueue();
             closeReplacedWebSocket(previousSession);
         }

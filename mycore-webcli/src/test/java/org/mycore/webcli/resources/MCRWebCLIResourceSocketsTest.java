@@ -161,6 +161,22 @@ public class MCRWebCLIResourceSocketsTest {
         await(() -> second.received(m -> "commandQueue".equals(type(m))), "command queue after late close");
     }
 
+    @Test
+    void reconnectReceivesErrorPolicyChangedWhileDisconnected() {
+        TestSocket first = new TestSocket("first", new MCRSessionResolver(mcrSession));
+        MCRWebCLIResourceSockets firstEndpoint = new MCRWebCLIResourceSockets();
+        firstEndpoint.open(first.session);
+        firstEndpoint.close(first.session);
+
+        // "skip on error" executed by a running batch while no client is connected
+        container().setContinueIfOneFails(true, true);
+        TestSocket second = new TestSocket("second", new MCRSessionResolver(mcrSession));
+        new MCRWebCLIResourceSockets().open(second.session);
+
+        JsonObject policy = second.lastMessageOfType("continueIfOneFails");
+        assertTrue(policy != null && policy.get("value").getAsBoolean(), () -> "Got " + second.messages);
+    }
+
     /**
      * Command failures are handled by the regular error path. The current command was left over only if the
      * transaction cleanup after a command failed (e.g. lost database connection). The test environment has no JPA

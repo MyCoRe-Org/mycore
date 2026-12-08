@@ -146,8 +146,8 @@ export function useWebCliTransport(
     switch (state) {
       case 'open':
         if (reconnected) {
-          // server sends current command and queue on its own, restore client side settings
-          transport.setContinueIfOneFails(continueIfOneFails());
+          // the server sends current command, queue and error policy on its own; the error policy may have been
+          // changed by a running batch, so it must not be overwritten with the client value here
           if (!refreshRunning.value) {
             transport.stopLog();
           }

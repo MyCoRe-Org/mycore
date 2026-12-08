@@ -279,7 +279,7 @@ describe('useWebCliTransport', () => {
     expect(clearIntervalFn).toHaveBeenCalledWith(42);
   });
 
-  it('tracks the connection state and restores client settings after a reconnect', async () => {
+  it('tracks the connection state and keeps the server error policy after a reconnect', async () => {
     const transport = new MockTransport();
     wrapper = mount(createHarness({
       continueIfOneFails: () => true,
@@ -308,7 +308,7 @@ describe('useWebCliTransport', () => {
     transport.emit({ type: 'connection', state: 'open', reconnected: true });
     await nextTick();
     expect(vm.connectionState).toBe('open');
-    expect(transport.setContinueIfOneFails).toHaveBeenCalledWith(true);
+    expect(transport.setContinueIfOneFails).not.toHaveBeenCalled();
     expect(transport.stopLog).toHaveBeenCalledTimes(1);
     expect(vm.liveStatus).toContain('restored');
   });
