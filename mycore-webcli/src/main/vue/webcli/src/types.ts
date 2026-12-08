@@ -29,7 +29,17 @@ export interface Settings {
   continueIfOneFails: boolean;
 }
 
+/**
+ * - `connecting`: initial connection attempt
+ * - `open`: connected to the server
+ * - `reconnecting`: connection lost, a new connection will be established automatically
+ * - `sessionExpired`: MyCoRe session is gone (timeout, logout, session steal attempt), page reload required
+ * - `replaced`: another browser tab or window of the same session took over the connection
+ */
+export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'sessionExpired' | 'replaced';
+
 export type TransportEvent =
+  | { type: 'connection'; state: ConnectionState; reconnected?: boolean }
   | { type: 'commandList'; value: CommandGroup[] }
   | { type: 'log'; value: LogEntry }
   | { type: 'queue'; value: string[]; size: number }

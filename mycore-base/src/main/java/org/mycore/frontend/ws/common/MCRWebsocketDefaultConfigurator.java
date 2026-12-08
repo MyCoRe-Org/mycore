@@ -44,6 +44,10 @@ public class MCRWebsocketDefaultConfigurator extends ServerEndpointConfig.Config
     @Override
     public void modifyHandshake(ServerEndpointConfig config, HandshakeRequest request, HandshakeResponse response) {
         HttpSession httpSession = (HttpSession) request.getHttpSession();
+        if (httpSession == null) {
+            // HTTP session expired or never created: let the endpoint decide how to handle a missing MyCoRe session
+            return;
+        }
         config.getUserProperties().put(MCRServlet.ATTR_MYCORE_SESSION,
             httpSession.getAttribute(MCRServlet.ATTR_MYCORE_SESSION));
         config.getUserProperties().put(HTTP_SESSION, httpSession);

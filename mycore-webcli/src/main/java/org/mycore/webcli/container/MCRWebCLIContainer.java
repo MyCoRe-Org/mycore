@@ -202,8 +202,14 @@ public class MCRWebCLIContainer {
         this.processCallable.changeWebSocketSession(webSocketSession);
     }
 
-    public void webSocketClosed() {
-        this.processCallable.webSocketClosed();
+    /**
+     * Stops sending updates to the given WebSocket session, if it is still the active one.
+     * Closing a WebSocket that was already replaced by {@link #changeWebSocketSession(Session)} is ignored.
+     *
+     * @param closedSession the WebSocket session that was closed
+     */
+    public void webSocketClosed(Session closedSession) {
+        this.processCallable.webSocketClosed(closedSession);
     }
 
     public void stopLogging() {
@@ -232,13 +238,13 @@ public class MCRWebCLIContainer {
 
         private final Deque<String> commands;
 
-        Session webSocketSession;
+        volatile Session webSocketSession;
 
         MCRSession session;
 
         Log4JGrabber logGrabber;
 
-        String currentCommand;
+        volatile String currentCommand;
 
         boolean continueIfOneFails;
 
@@ -470,6 +476,10 @@ public class MCRWebCLIContainer {
                     return false;
                 }
             } finally {
+                // reset even if processing failed unexpectedly, so that clients do not show a stale running command
+                if (!currentCommand.isEmpty()) {
+                    setCurrentCommand("");
+                }
                 // stop grabbing logs of this thread
                 logGrabber.stop();
                 logConf.removeAppender(logGrabber.getName());
@@ -495,12 +505,29 @@ public class MCRWebCLIContainer {
             cmdListPublisher.submit(commands);
         }
 
-        public void changeWebSocketSession(Session webSocketSession) {
-            webSocketClosed();
+        public synchronized void changeWebSocketSession(Session webSocketSession) {
+            Session previousSession = this.webSocketSession;
+            detachWebSocket();
             this.webSocketSession = webSocketSession;
             startLogging(false);
             sendCurrentCommand();
             startSendingCommandQueue();
+            closeReplacedWebSocket(previousSession);
+        }
+
+        private void closeReplacedWebSocket(Session previousSession) {
+            if (!previousSession.isOpen()) {
+                return;
+            }
+            LOGGER.info("Socket {} is replaced by socket {}", previousSession::getId, webSocketSession::getId);
+            lock.lock();
+            try {
+                previousSession.close(new CloseReason(MCRWebCLICloseCodes.REPLACED, "Replaced by another connection"));
+            } catch (IOException | IllegalStateException e) {
+                LOGGER.warn(() -> "Cannot close replaced socket " + previousSession.getId() + ".", e);
+            } finally {
+                lock.unlock();
+            }
         }
 
         private void setCurrentCommand(String command) {
@@ -516,7 +543,7 @@ public class MCRWebCLIContainer {
                 try {
                     lock.lock();
                     webSocketSession.getBasicRemote().sendText(jObject.toString());
-                } catch (IOException ex) {
+                } catch (IOException | IllegalStateException ex) {
                     LOGGER.error("Cannot send message to client.", ex);
                 } finally {
                     lock.unlock();
@@ -549,7 +576,15 @@ public class MCRWebCLIContainer {
             }
         }
 
-        public void webSocketClosed() {
+        public synchronized void webSocketClosed(Session closedSession) {
+            if (!webSocketSession.getId().equals(closedSession.getId())) {
+                LOGGER.debug("Ignore closing of replaced socket {}", closedSession::getId);
+                return;
+            }
+            detachWebSocket();
+        }
+
+        private void detachWebSocket() {
             stopLogging(false);
             cmdListProcessor.close();
         }

@@ -4,6 +4,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import CommandHistoryDialog from '@/components/CommandHistoryDialog.vue';
 import CommandMenu from '@/components/CommandMenu.vue';
 import CommandSuggestions from '@/components/CommandSuggestions.vue';
+import SessionEndedDialog, { type SessionEndReason } from '@/components/SessionEndedDialog.vue';
 import SettingsDialog from '@/components/SettingsDialog.vue';
 import { useCommandInputController } from '@/composables/useCommandInputController';
 import { useSettingsState } from '@/composables/useSettingsState';
@@ -21,6 +22,7 @@ const {
   clearCommandQueue,
   clearLogs,
   commandGroups,
+  connectionState,
   currentCommand,
   lastLogAnnouncement,
   liveStatus,
@@ -65,6 +67,16 @@ const {
   suggestionLimit: computed(() => settings.value.suggestionLimit),
   onExecuteCommand: runCommand,
 });
+
+const sessionEndReason = computed<SessionEndReason | null>(() => {
+  const state = connectionState.value;
+  return state === 'sessionExpired' || state === 'replaced' ? state : null;
+});
+const isConnectionLost = computed(() => connectionState.value === 'reconnecting');
+
+function reloadPage(): void {
+  window.location.reload();
+}
 
 const visibleQueue = computed(() => {
   return isQueueExpanded.value ? queue.value : queue.value.slice(0, queuePreviewSize);
@@ -143,6 +155,9 @@ watch(queueLength, value => {
 
     <div v-if="permissionError" class="alert alert-danger mb-0 rounded-0" role="alert">
       {{ permissionError }}
+    </div>
+    <div v-if="isConnectionLost" class="alert alert-warning mb-0 rounded-0 webcli-connection-lost">
+      <i class="fa fa-plug" aria-hidden="true"></i> Connection to the server lost. Reconnecting...
     </div>
 
     <div id="web-cli-header">
@@ -238,7 +253,18 @@ watch(queueLength, value => {
     </div>
 
     <section id="current-command" class="row" aria-live="polite" aria-atomic="true">
-      <div v-if="currentCommand">
+      <div v-if="currentCommand && isConnectionLost">
+        <div class="col-lg-3 col-md-4 col-sm-5 current-command-label">
+          Last known command (status unknown):
+        </div>
+        <div class="col-lg-9 col-md-8 col-sm-7" id="current-command-running" :title="currentCommand">
+          {{ currentCommand }}
+        </div>
+        <div class="col-12">
+          <div class="loader-no-animation" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div v-else-if="currentCommand">
         <div class="col-lg-3 col-md-4 col-sm-5 current-command-label">
           Currently running command:
         </div>
@@ -335,5 +361,6 @@ watch(queueLength, value => {
       @clear-command-history="clearCommandHistory"
       @reset-settings="resetSettings"
     />
+    <SessionEndedDialog :reason="sessionEndReason" @reload="reloadPage" />
   </div>
 </template>

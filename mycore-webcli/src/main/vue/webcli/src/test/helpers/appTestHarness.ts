@@ -23,6 +23,8 @@ export class MockTransport {
 
   connect = vi.fn();
 
+  dispose = vi.fn();
+
   subscribe(listener: Handler): () => void {
     this.handlers.push(listener);
     return () => {

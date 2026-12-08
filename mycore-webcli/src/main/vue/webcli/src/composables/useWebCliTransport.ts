@@ -1,11 +1,12 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { buildPingUrl, WebCliTransport, type LocationLike } from '@/services/webcliTransport';
-import type { CommandGroup, LogEntry, TransportEvent } from '@/types';
+import type { CommandGroup, ConnectionState, LogEntry, TransportEvent } from '@/types';
 
 export interface WebCliTransportClient {
   clearCommandList(): void;
   connect(): void;
+  dispose(): void;
   getKnownCommands(): void;
   run(command: string): void;
   setContinueIfOneFails(value: boolean): void;
@@ -51,6 +52,8 @@ export function useWebCliTransport(
   const liveStatus = ref('WebCLI ready.');
   const remoteContinueIfOneFails = ref<boolean | null>(null);
   const keepAliveHandle = ref<number | null>(null);
+  const connectionState = ref<ConnectionState>('connecting');
+  let hadPermission = false;
   let logFrameHandle: number | null = null;
   let nextLogRenderId = 1;
   let pendingLogs: BufferedLogEntry[] = [];
@@ -138,10 +141,42 @@ export function useWebCliTransport(
     fetchImpl(pingUrl, { credentials: 'same-origin' }).catch(() => undefined);
   }
 
+  function onConnectionChange(state: ConnectionState, reconnected: boolean): void {
+    connectionState.value = state;
+    switch (state) {
+      case 'open':
+        if (reconnected) {
+          // server sends current command and queue on its own, restore client side settings
+          transport.setContinueIfOneFails(continueIfOneFails());
+          if (!refreshRunning.value) {
+            transport.stopLog();
+          }
+          liveStatus.value = 'Connection to the server restored.';
+        }
+        break;
+      case 'reconnecting':
+        liveStatus.value = 'Connection to the server lost. Reconnecting...';
+        break;
+      case 'sessionExpired':
+        liveStatus.value = 'Your session has expired. Reload the page to sign in again.';
+        break;
+      case 'replaced':
+        liveStatus.value = 'The WebCLI was opened in another window.';
+        break;
+      default:
+        break;
+    }
+  }
+
   onMounted(() => {
     unsubscribeTransport = transport.subscribe(event => {
       switch (event.type) {
+        case 'connection':
+          onConnectionChange(event.state, event.reconnected ?? false);
+          break;
         case 'commandList':
+          // only answered if the user is allowed to use the WebCLI
+          hadPermission = true;
           commandGroups.value = event.value;
           break;
         case 'log':
@@ -159,6 +194,12 @@ export function useWebCliTransport(
           remoteContinueIfOneFails.value = event.value;
           break;
         case 'noPermission':
+          if (hadPermission) {
+            // reconnected into a new (guest) session, e.g. after a session steal attempt
+            onConnectionChange('sessionExpired', false);
+            transport.dispose();
+            break;
+          }
           permissionError.value = "You don't have permission to use the MyCoRe WebCLI.";
           liveStatus.value = permissionError.value;
           break;
@@ -180,6 +221,7 @@ export function useWebCliTransport(
     if (unsubscribeTransport) {
       unsubscribeTransport();
     }
+    transport.dispose();
     if (keepAliveHandle.value !== null) {
       clearIntervalFn(keepAliveHandle.value);
     }
@@ -189,6 +231,7 @@ export function useWebCliTransport(
     clearCommandQueue,
     clearLogs,
     commandGroups,
+    connectionState,
     currentCommand,
     lastLogAnnouncement,
     liveStatus,
