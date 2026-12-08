@@ -32,6 +32,7 @@ import javax.xml.transform.stream.StreamResult;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.mycore.access.MCRAccessManager;
 import org.mycore.common.MCRException;
 import org.mycore.common.MCRSessionMgr;
 import org.mycore.common.MCRTransactionHelper;
@@ -60,6 +61,8 @@ public class MCRLayoutService {
     static final Logger LOGGER = LogManager.getLogger(MCRLayoutService.class);
 
     private static final String ERROR_ELEMENT = MCRConfiguration2.getStringOrThrow("MCR.Frontend.ErrorPage");
+
+    private static final String TRANSFORMER_RULE_PREFIX = "transformer:";
 
     private static final MCRLayoutService SINGLETON = new MCRLayoutService();
 
@@ -97,7 +100,12 @@ public class MCRLayoutService {
             if (Objects.equals(docType, ERROR_ELEMENT)) {
                 transform(res, FACTORY.getTransformer(ERROR_ELEMENT), source, parameter, null);
             } else {
-                MCRContentTransformer transformer = getContentTransformer(docType, parameter);
+                String transformerId = getTransformerId(docType, parameter);
+                if (!isSelectedTransformerPermitted(docType, transformerId)) {
+                    sendForbidden(res, transformerId);
+                    return;
+                }
+                MCRContentTransformer transformer = FACTORY.getTransformer(transformerId);
                 String filename = getFileName(req, parameter);
                 transform(res, transformer, source, parameter, filename);
             }
@@ -126,7 +134,12 @@ public class MCRLayoutService {
             if (Objects.equals(docType, ERROR_ELEMENT)) {
                 return transform(FACTORY.getTransformer(ERROR_ELEMENT), source, parameter, null);
             }
-            MCRContentTransformer transformer = getContentTransformer(docType, parameter);
+            String transformerId = getTransformerId(docType, parameter);
+            if (!isSelectedTransformerPermitted(docType, transformerId)) {
+                sendForbidden(res, transformerId);
+                return null;
+            }
+            MCRContentTransformer transformer = FACTORY.getTransformer(transformerId);
             String filename = getFileName(req, parameter);
             return transform(transformer, source, parameter, filename);
         } catch (IOException | TransformerException | SAXException ex) {
@@ -148,12 +161,37 @@ public class MCRLayoutService {
     }
 
     public static MCRContentTransformer getContentTransformer(String docType, MCRParameterCollector parameter) {
-        String transformerId = parameter.getParameter("Transformer", null);
-        if (transformerId == null) {
-            String style = parameter.getParameter("Style", "default");
-            transformerId = new MessageFormat("{0}-{1}", Locale.ROOT).format(new Object[] { docType, style });
+        String transformerId = getTransformerId(docType, parameter);
+        if (!isSelectedTransformerPermitted(docType, transformerId)) {
+            throw new MCRException("No access to transformer " + transformerId);
         }
         return FACTORY.getTransformer(transformerId);
+    }
+
+    private static String getTransformerId(String docType, MCRParameterCollector parameter) {
+        String transformerId = parameter.getParameter("Transformer", null);
+        if (transformerId != null) {
+            return transformerId;
+        }
+        String style = parameter.getParameter("Style", "default");
+        return getTransformerId(docType, style);
+    }
+
+    private static String getTransformerId(String docType, String style) {
+        return new MessageFormat("{0}-{1}", Locale.ROOT).format(new Object[] { docType, style });
+    }
+
+    private static boolean isSelectedTransformerPermitted(String docType, String transformerId) {
+        if (Objects.equals(transformerId, getTransformerId(docType, "default"))) {
+            return true;
+        }
+        String ruleId = TRANSFORMER_RULE_PREFIX + transformerId;
+        return !MCRAccessManager.hasRule(ruleId, MCRAccessManager.PERMISSION_READ)
+            || MCRAccessManager.checkPermission(ruleId, MCRAccessManager.PERMISSION_READ);
+    }
+
+    private static void sendForbidden(HttpServletResponse res, String transformerId) throws IOException {
+        res.sendError(HttpServletResponse.SC_FORBIDDEN, "No access to transformer " + transformerId);
     }
 
     private String getFileName(HttpServletRequest req, MCRParameterCollector parameter) {
