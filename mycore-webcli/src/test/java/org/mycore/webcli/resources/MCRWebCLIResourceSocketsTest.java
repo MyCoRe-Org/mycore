@@ -29,10 +29,14 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -44,6 +48,7 @@ import org.mycore.common.MCRSessionMgr;
 import org.mycore.common.MCRSessionResolver;
 import org.mycore.common.MCRTestConfiguration;
 import org.mycore.common.MCRTestProperty;
+import org.mycore.common.MCRTransactionManager;
 import org.mycore.frontend.cli.annotation.MCRCommand;
 import org.mycore.frontend.cli.annotation.MCRCommandGroup;
 import org.mycore.frontend.servlets.MCRServlet;
@@ -178,9 +183,47 @@ public class MCRWebCLIResourceSocketsTest {
     }
 
     /**
+     * A blocking send that fails makes Tomcat call {@code @OnClose} on the sending thread, which still holds the
+     * websocket lock. Meanwhile a new socket of the same MyCoRe session takes over. Both threads must not wait for
+     * each other.
+     */
+    @Test
+    void closeOnBlockedSendingThreadDoesNotDeadlockWithReconnect() throws InterruptedException {
+        TestSocket first = new TestSocket("first", new MCRSessionResolver(mcrSession));
+        MCRWebCLIResourceSockets firstEndpoint = new MCRWebCLIResourceSockets();
+        firstEndpoint.open(first.session);
+        CountDownLatch sendBlocked = new CountDownLatch(1);
+        CountDownLatch releaseSend = new CountDownLatch(1);
+        first.onSend = text -> {
+            if (!text.contains("continueIfOneFails")) {
+                return;
+            }
+            sendBlocked.countDown();
+            awaitLatch(releaseSend);
+            // like Tomcat's WsSession.doClose() after a failed or timed out blocking send
+            first.open = false;
+            firstEndpoint.close(first.session);
+            throw new IOException("Send timed out");
+        };
+        ReentrantLock websocketLock = container().getWebsocketLock();
+
+        Thread sender = startDaemon("sender", () -> container().setContinueIfOneFails(true, true));
+        assertTrue(sendBlocked.await(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS), "Send did not start");
+        TestSocket second = new TestSocket("second", new MCRSessionResolver(mcrSession));
+        Thread reconnect = startDaemon("reconnect", () -> new MCRWebCLIResourceSockets().open(second.session));
+        await(() -> websocketLock.hasQueuedThread(reconnect), "reconnect waiting for the websocket");
+        releaseSend.countDown();
+
+        sender.join(TIMEOUT_MILLIS);
+        reconnect.join(TIMEOUT_MILLIS);
+        assertFalse(sender.isAlive() || reconnect.isAlive(), "Deadlock between sending thread and reconnect");
+        JsonObject policy = second.lastMessageOfType("continueIfOneFails");
+        assertTrue(policy != null && policy.get("value").getAsBoolean(), () -> "Got " + second.messages);
+    }
+
+    /**
      * Command failures are handled by the regular error path. The current command was left over only if the
-     * transaction cleanup after a command failed (e.g. lost database connection). The test environment has no JPA
-     * backend, so this cleanup fails for every command.
+     * transaction cleanup after a command failed (e.g. lost database connection).
      */
     @Test
     void currentCommandIsResetWhenTransactionCleanupFails() {
@@ -188,15 +231,26 @@ public class MCRWebCLIResourceSocketsTest {
         new MCRWebCLIResourceSockets().open(socket.session);
         // the client requests the known commands on start, which initializes them
         MCRWebCLIContainer.getKnownCommands();
+        MCRTransactionManager.TransactionLoader defaultLoader = MCRTransactionManager.getTransactionLoader();
+        MCRTransactionManager.setTransactionLoader(() -> {
+            if (TestCommands.failTransactions) {
+                throw new IllegalStateException("Database connection lost");
+            }
+            return defaultLoader.load();
+        });
+        try {
+            container().addCommand(TestCommands.FAIL_TRANSACTIONS_SYNTAX);
 
-        container().addCommand(TestCommands.SYNTAX);
-
-        await(() -> socket.received(m -> "currentCommand".equals(type(m))
-            && TestCommands.SYNTAX.equals(m.get("return").getAsString())), "command start");
-        await(() -> {
-            JsonObject last = socket.lastMessageOfType("currentCommand");
-            return last != null && last.get("return").getAsString().isEmpty();
-        }, "reset of current command");
+            await(() -> socket.received(m -> "currentCommand".equals(type(m))
+                && TestCommands.FAIL_TRANSACTIONS_SYNTAX.equals(m.get("return").getAsString())), "command start");
+            await(() -> {
+                JsonObject last = socket.lastMessageOfType("currentCommand");
+                return last != null && last.get("return").getAsString().isEmpty();
+            }, "reset of current command");
+        } finally {
+            MCRTransactionManager.setTransactionLoader(defaultLoader);
+            TestCommands.failTransactions = false;
+        }
     }
 
     @Test
@@ -229,6 +283,24 @@ public class MCRWebCLIResourceSocketsTest {
         return message.has("type") ? message.get("type").getAsString() : null;
     }
 
+    private static Thread startDaemon(String name, Runnable task) {
+        Thread thread = new Thread(task, "webcli-test-" + name);
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+                throw new IllegalStateException("Timeout waiting for latch");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static void await(BooleanSupplier condition, String description) {
         long deadline = System.currentTimeMillis() + TIMEOUT_MILLIS;
         while (!condition.getAsBoolean()) {
@@ -255,7 +327,11 @@ public class MCRWebCLIResourceSocketsTest {
 
         final List<Integer> closeCodes = new CopyOnWriteArrayList<>();
 
-        private volatile boolean open = true;
+        volatile boolean open = true;
+
+        /** Called before a message is recorded, may block or throw to simulate a broken connection. */
+        volatile SendHook onSend = text -> {
+        };
 
         TestSocket(String id, MCRSessionResolver resolver) {
             Map<String, Object> userProperties = new HashMap<>();
@@ -266,6 +342,7 @@ public class MCRWebCLIResourceSocketsTest {
             try {
                 doAnswer(invocation -> {
                     String text = invocation.getArgument(0);
+                    onSend.beforeSend(text);
                     if (text.startsWith("{")) {
                         messages.add(JsonParser.parseString(text).getAsJsonObject());
                     }
@@ -298,14 +375,22 @@ public class MCRWebCLIResourceSocketsTest {
         }
     }
 
+    @FunctionalInterface
+    private interface SendHook {
+        void beforeSend(String text) throws IOException;
+    }
+
     @MCRCommandGroup(name = "WebCLI test commands")
     public static class TestCommands {
 
-        static final String SYNTAX = "webcli test do nothing";
+        static final String FAIL_TRANSACTIONS_SYNTAX = "webcli test fail following transactions";
 
-        @MCRCommand(syntax = SYNTAX, help = "Does nothing")
-        public static void doNothing() {
-            // command succeeds, the transaction cleanup afterwards fails in the test environment
+        static volatile boolean failTransactions;
+
+        @MCRCommand(syntax = FAIL_TRANSACTIONS_SYNTAX, help = "Lets all following transactions fail")
+        public static void failFollowingTransactions() {
+            // the command succeeds, the transaction cleanup afterwards fails
+            failTransactions = true;
         }
     }
 }

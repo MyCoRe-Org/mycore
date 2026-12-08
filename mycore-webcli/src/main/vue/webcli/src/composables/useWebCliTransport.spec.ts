@@ -311,6 +311,14 @@ describe('useWebCliTransport', () => {
     expect(transport.setContinueIfOneFails).not.toHaveBeenCalled();
     expect(transport.stopLog).toHaveBeenCalledTimes(1);
     expect(vm.liveStatus).toContain('restored');
+
+    // silent reconnect after a command batch: logging is paused again, but nothing is announced
+    transport.stopLog.mockClear();
+    vm.liveStatus = 'Executed command demo.';
+    transport.emit({ type: 'connection', state: 'open', reconnected: true });
+    await nextTick();
+    expect(transport.stopLog).toHaveBeenCalledTimes(1);
+    expect(vm.liveStatus).toBe('Executed command demo.');
   });
 
   it('treats a missing permission after a successful start as an expired session', async () => {

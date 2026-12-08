@@ -173,7 +173,7 @@ public class MCRWebCLIResourceSockets extends MCRAbstractEndpoint {
         lock.lock();
         try {
             session.getBasicRemote().sendText(pong.toString());
-        } catch (IOException ex) {
+        } catch (IOException | IllegalStateException ex) {
             LOGGER.warn("Cannot send pong to client.", ex);
         } finally {
             lock.unlock();

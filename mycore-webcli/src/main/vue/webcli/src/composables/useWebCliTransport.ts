@@ -142,17 +142,27 @@ export function useWebCliTransport(
   }
 
   function onConnectionChange(state: ConnectionState, reconnected: boolean): void {
+    const previousState = connectionState.value;
     connectionState.value = state;
     switch (state) {
       case 'open':
         if (reconnected) {
           // the server sends current command, queue and error policy on its own; the error policy may have been
-          // changed by a running batch, so it must not be overwritten with the client value here
+          // changed by a running batch, so it must not be overwritten with the client value here.
+          // The server restarts logging on every new connection, also after the silent reconnect at batch end.
           if (!refreshRunning.value) {
             transport.stopLog();
           }
-          liveStatus.value = 'Connection to the server restored.';
         }
+        // announce only the end of an outage the user was told about, not the silent reconnect at batch end
+        if (previousState === 'reconnecting') {
+          liveStatus.value = 'Connection to the server restored.';
+        } else if (previousState === 'unreachable') {
+          liveStatus.value = 'Connected to the server.';
+        }
+        break;
+      case 'unreachable':
+        liveStatus.value = 'Cannot connect to the server. Retrying...';
         break;
       case 'reconnecting':
         liveStatus.value = 'Connection to the server lost. Reconnecting...';

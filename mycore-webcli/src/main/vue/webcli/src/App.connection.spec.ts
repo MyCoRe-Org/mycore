@@ -50,6 +50,23 @@ describe('WebCLI app connection handling', () => {
     expect(wrapper.find('#current-command').text()).toContain('No command running currently.');
   });
 
+  it('does not claim a lost connection when the first connection fails', async () => {
+    wrapper = await mountApp();
+    const transport = getCurrentTransport();
+
+    transport.emit({ type: 'connection', state: 'unreachable' });
+    await nextTick();
+
+    const banner = wrapper.find('.webcli-connection-lost');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain('Cannot connect to the server');
+    expect(banner.text()).not.toContain('lost');
+
+    transport.emit({ type: 'connection', state: 'open', reconnected: false });
+    await nextTick();
+    expect(wrapper.find('.webcli-connection-lost').exists()).toBe(false);
+  });
+
   it.each([
     ['sessionExpired', 'Session expired'],
     ['replaced', 'WebCLI opened in another window'],

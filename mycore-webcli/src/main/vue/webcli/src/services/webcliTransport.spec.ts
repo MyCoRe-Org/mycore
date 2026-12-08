@@ -201,6 +201,29 @@ describe('webcli transport connection lifecycle', () => {
     expect(sockets).toHaveLength(4);
   });
 
+  it('reports a failed first connection as unreachable instead of lost', () => {
+    const freshEvents: TransportEvent[] = [];
+    const fresh = new WebCliTransport(location, () => {
+      const socket = new FakeSocket();
+      socket.readyState = 0;
+      sockets.push(socket);
+      return socket;
+    });
+    fresh.subscribe(event => freshEvents.push(event));
+    fresh.connect();
+
+    latestSocket().serverClose(1006);
+    expect(freshEvents.at(-1)).toEqual({ type: 'connection', state: 'unreachable' });
+
+    vi.advanceTimersByTime(1_000);
+    latestSocket().open();
+    expect(freshEvents.at(-1)).toEqual({ type: 'connection', state: 'open', reconnected: false });
+
+    latestSocket().serverClose(1006);
+    expect(freshEvents.at(-1)).toEqual({ type: 'connection', state: 'reconnecting' });
+    fresh.dispose();
+  });
+
   it('reconnects immediately and silently after a normal close by the server', () => {
     // MCRWebCLIContainer closes the connection with 1000 when a command batch is done
     latestSocket().serverClose(1000);

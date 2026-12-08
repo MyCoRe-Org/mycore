@@ -73,6 +73,16 @@ const sessionEndReason = computed<SessionEndReason | null>(() => {
   return state === 'sessionExpired' || state === 'replaced' ? state : null;
 });
 const isConnectionLost = computed(() => connectionState.value === 'reconnecting');
+const connectionProblem = computed(() => {
+  switch (connectionState.value) {
+    case 'unreachable':
+      return 'Cannot connect to the server. Retrying...';
+    case 'reconnecting':
+      return 'Connection to the server lost. Reconnecting...';
+    default:
+      return null;
+  }
+});
 
 function reloadPage(): void {
   window.location.reload();
@@ -156,8 +166,8 @@ watch(queueLength, value => {
     <div v-if="permissionError" class="alert alert-danger mb-0 rounded-0" role="alert">
       {{ permissionError }}
     </div>
-    <div v-if="isConnectionLost" class="alert alert-warning mb-0 rounded-0 webcli-connection-lost">
-      <i class="fa fa-plug" aria-hidden="true"></i> Connection to the server lost. Reconnecting...
+    <div v-if="connectionProblem" class="alert alert-warning mb-0 rounded-0 webcli-connection-lost">
+      <i class="fa fa-plug" aria-hidden="true"></i> {{ connectionProblem }}
     </div>
 
     <div id="web-cli-header">

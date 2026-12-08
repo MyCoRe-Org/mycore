@@ -308,14 +308,14 @@ public class MCRWebCLIContainer {
 
         public void setContinueIfOneFails(boolean con, boolean sendMessage) {
             this.continueIfOneFails = con;
-            if (sendMessage) {
+            if (sendMessage && webSocketSession.isOpen()) {
                 JsonObject jObject = new JsonObject();
                 jObject.addProperty("type", "continueIfOneFails");
                 jObject.addProperty("value", con);
+                lock.lock();
                 try {
-                    lock.lock();
                     webSocketSession.getBasicRemote().sendText(jObject.toString());
-                } catch (IOException e) {
+                } catch (IOException | IllegalStateException e) {
                     LOGGER.error("Cannot send message to client.", e);
                 } finally {
                     lock.unlock();
@@ -505,16 +505,26 @@ public class MCRWebCLIContainer {
             cmdListPublisher.submit(commands);
         }
 
-        public synchronized void changeWebSocketSession(Session webSocketSession) {
-            Session previousSession = this.webSocketSession;
-            detachWebSocket();
-            this.webSocketSession = webSocketSession;
-            startLogging(false);
-            sendCurrentCommand();
-            // may have been changed by "cancel on error" or "skip on error" while no client was connected
-            setContinueIfOneFails(continueIfOneFails, true);
-            startSendingCommandQueue();
-            closeReplacedWebSocket(previousSession);
+        /*
+         * changeWebSocketSession() and webSocketClosed() use the websocket lock instead of synchronized, so that
+         * there is only one lock order: a failed blocking send makes Tomcat call @OnClose on the sending thread,
+         * which still holds the websocket lock. Being reentrant, the lock lets that thread run webSocketClosed().
+         */
+        public void changeWebSocketSession(Session webSocketSession) {
+            lock.lock();
+            try {
+                Session previousSession = this.webSocketSession;
+                detachWebSocket();
+                this.webSocketSession = webSocketSession;
+                startLogging(false);
+                sendCurrentCommand();
+                // may have been changed by "cancel on error" or "skip on error" while no client was connected
+                setContinueIfOneFails(continueIfOneFails, true);
+                startSendingCommandQueue();
+                closeReplacedWebSocket(previousSession);
+            } finally {
+                lock.unlock();
+            }
         }
 
         private void closeReplacedWebSocket(Session previousSession) {
@@ -578,12 +588,17 @@ public class MCRWebCLIContainer {
             }
         }
 
-        public synchronized void webSocketClosed(Session closedSession) {
-            if (!webSocketSession.getId().equals(closedSession.getId())) {
-                LOGGER.debug("Ignore closing of replaced socket {}", closedSession::getId);
-                return;
+        public void webSocketClosed(Session closedSession) {
+            lock.lock();
+            try {
+                if (!webSocketSession.getId().equals(closedSession.getId())) {
+                    LOGGER.debug("Ignore closing of replaced socket {}", closedSession::getId);
+                    return;
+                }
+                detachWebSocket();
+            } finally {
+                lock.unlock();
             }
-            detachWebSocket();
         }
 
         private void detachWebSocket() {

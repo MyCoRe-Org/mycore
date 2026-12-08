@@ -32,11 +32,18 @@ export interface Settings {
 /**
  * - `connecting`: initial connection attempt
  * - `open`: connected to the server
+ * - `unreachable`: the first connection attempt failed, a new attempt will be made automatically
  * - `reconnecting`: connection lost, a new connection will be established automatically
  * - `sessionExpired`: MyCoRe session is gone (timeout, logout, session steal attempt), page reload required
  * - `replaced`: another browser tab or window of the same session took over the connection
  */
-export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'sessionExpired' | 'replaced';
+export type ConnectionState =
+  | 'connecting'
+  | 'open'
+  | 'unreachable'
+  | 'reconnecting'
+  | 'sessionExpired'
+  | 'replaced';
 
 export type TransportEvent =
   | { type: 'connection'; state: ConnectionState; reconnected?: boolean }

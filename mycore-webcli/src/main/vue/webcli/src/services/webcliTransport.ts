@@ -225,7 +225,8 @@ export class WebCliTransport {
       this.reconnectTimer = null;
       this.connect();
     }, delay);
-    this.emit({ type: 'connection', state: 'reconnecting' });
+    // there was never a connection, e.g. the server is down on page load: nothing was lost yet
+    this.emit({ type: 'connection', state: this.hasBeenOpen ? 'reconnecting' : 'unreachable' });
   }
 
   /** (Re)starts the idle timer; called whenever the connection proved to be alive. */
