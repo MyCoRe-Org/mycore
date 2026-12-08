@@ -164,7 +164,7 @@ public class MCRXsonifyTransformer extends MCRContentTransformer {
 
         if (this.rootName != null) {
             // TODO setRootName should set local name -> fix in xsonify API
-            this.json2XmlSerializer.setRootName(new XmlName(this.rootName, null));
+            this.json2XmlSerializer.setRootName(new XmlName(this.rootName, XmlNamespace.EMPTY));
         }
         if (!this.namespaces.isEmpty()) {
             List<XmlNamespace> namespaceList = namespaces.entrySet().stream()
