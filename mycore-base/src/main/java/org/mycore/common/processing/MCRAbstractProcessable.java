@@ -46,15 +46,15 @@ public abstract class MCRAbstractProcessable extends MCRAbstractProgressable imp
 
     protected String userId;
 
-    protected MCRProcessableStatus status;
+    protected volatile MCRProcessableStatus status;
 
-    protected Throwable error;
+    protected volatile Throwable error;
 
     protected Instant createTime;
 
-    protected Instant startTime;
+    protected volatile Instant startTime;
 
-    protected Instant endTime;
+    protected volatile Instant endTime;
 
     protected Map<String, Object> properties;
 
@@ -126,7 +126,7 @@ public abstract class MCRAbstractProcessable extends MCRAbstractProgressable imp
      */
     public void setStatus(MCRProcessableStatus status) {
         MCRProcessableStatus oldStatus = this.status;
-        this.status = status;
+        // set the times before the status: other threads that observe the new status must see them, too
         if (status.equals(MCRProcessableStatus.PROCESSING)) {
             this.startTime = Instant.now();
         }
@@ -134,6 +134,7 @@ public abstract class MCRAbstractProcessable extends MCRAbstractProgressable imp
             status.equals(MCRProcessableStatus.CANCELED)) {
             this.endTime = Instant.now();
         }
+        this.status = status;
         fireStatusChanged(oldStatus);
     }
 

@@ -18,7 +18,6 @@
 
 package org.mycore.util.concurrent.processing;
 
-import java.time.Instant;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -95,7 +94,6 @@ public final class MCRProcessableSupplier<R> extends MCRProcessableTask<Callable
                 setName(resolveTaskName());
             }
             this.setStatus(MCRProcessableStatus.PROCESSING);
-            this.startTime = Instant.now();
             R result = getTask().call();
             this.setStatus(MCRProcessableStatus.SUCCESSFUL);
             return result;
