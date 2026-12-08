@@ -20,16 +20,22 @@ package org.mycore.webcli.cli;
 
 import java.util.List;
 import java.util.SortedMap;
+import java.util.TreeMap;
 
 import org.apache.logging.log4j.LogManager;
+import org.mycore.frontend.cli.MCRBasicCommands;
 import org.mycore.frontend.cli.MCRCommand;
 import org.mycore.frontend.cli.MCRCommandManager;
+import org.mycore.frontend.cli.annotation.MCRCommandGroup;
 
 /**
  * @author Thomas Scheffler (yagee)
  *
  */
 public class MCRWebCLICommandManager extends MCRCommandManager {
+
+    private static final String CLI_BASIC_COMMANDS_GROUP = MCRBasicCommands.class
+        .getAnnotation(MCRCommandGroup.class).name();
 
     public MCRWebCLICommandManager() {
         initCommands();
@@ -46,7 +52,9 @@ public class MCRWebCLICommandManager extends MCRCommandManager {
     }
 
     public SortedMap<String, List<MCRCommand>> getCommandsMap() {
-        return getKnownCommands();
+        SortedMap<String, List<MCRCommand>> commands = new TreeMap<>(getKnownCommands());
+        commands.remove(CLI_BASIC_COMMANDS_GROUP);
+        return commands;
     }
 
 }
