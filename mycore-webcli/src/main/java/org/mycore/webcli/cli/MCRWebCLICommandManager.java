@@ -31,10 +31,6 @@ import org.mycore.frontend.cli.MCRCommandManager;
  */
 public class MCRWebCLICommandManager extends MCRCommandManager {
 
-    public MCRWebCLICommandManager() {
-        initCommands();
-    }
-
     @Override
     protected void handleInitException(Exception ex) {
         LogManager.getLogger(getClass()).error("Exception while initializing commands.", ex);
@@ -46,7 +42,7 @@ public class MCRWebCLICommandManager extends MCRCommandManager {
     }
 
     public SortedMap<String, List<MCRCommand>> getCommandsMap() {
-        return getKnownCommands();
+        return getCommands();
     }
 
 }

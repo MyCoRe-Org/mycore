@@ -33,10 +33,12 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Queue;
+import java.util.SortedMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -89,6 +91,10 @@ public class MCRCommandLineInterface {
     private static MCRCommandManager knownCommands;
 
     private static final ThreadLocal<String> SESSION_ID = new ThreadLocal<>();
+
+    static SortedMap<String, List<MCRCommand>> getKnownCommands() {
+        return knownCommands == null ? Collections.emptySortedMap() : knownCommands.getCommands();
+    }
 
     /**
      * The main method that either shows up an interactive command prompt or

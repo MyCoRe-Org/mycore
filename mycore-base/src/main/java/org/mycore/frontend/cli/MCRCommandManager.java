@@ -49,7 +49,7 @@ import org.mycore.frontend.cli.annotation.MCRCommandGroup;
 public class MCRCommandManager {
     private static final Logger LOGGER = LogManager.getLogger();
 
-    private static final SortedMap<String, List<MCRCommand>> KNOWN_COMMANDS = new TreeMap<>();
+    private final SortedMap<String, List<MCRCommand>> commands = new TreeMap<>();
 
     public MCRCommandManager() {
         try {
@@ -67,8 +67,17 @@ public class MCRCommandManager {
 
     }
 
+    /**
+     * @deprecated Use {@link #getCommands()} of the respective command manager instead. Command managers no longer
+     * share their commands, this method returns the commands of the command line interface, if it is running.
+     */
+    @Deprecated(forRemoval = true)
     public static SortedMap<String, List<MCRCommand>> getKnownCommands() {
-        return KNOWN_COMMANDS;
+        return MCRCommandLineInterface.getKnownCommands();
+    }
+
+    public SortedMap<String, List<MCRCommand>> getCommands() {
+        return Collections.unmodifiableSortedMap(commands);
     }
 
     protected void initBuiltInCommands() {
@@ -128,7 +137,7 @@ public class MCRCommandManager {
 
     //fixes MCR-1594 deep in the code
     private List<MCRCommand> addCommandGroup(String groupName, List<MCRCommand> commands) {
-        return KNOWN_COMMANDS.put(groupName, Collections.unmodifiableList(commands));
+        return this.commands.put(groupName, Collections.unmodifiableList(commands));
     }
 
     protected void addDefaultCLIClass(String className) {
@@ -152,8 +161,8 @@ public class MCRCommandManager {
             //ignore comment
             return new ArrayList<>();
         }
-        for (List<MCRCommand> commands : KNOWN_COMMANDS.values()) {
-            for (MCRCommand currentCommand : commands) {
+        for (List<MCRCommand> group : commands.values()) {
+            for (MCRCommand currentCommand : group) {
                 long start = System.currentTimeMillis();
                 List<String> commandsReturned = currentCommand.invoke(command);
                 long end = System.currentTimeMillis();
