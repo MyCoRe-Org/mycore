@@ -101,7 +101,7 @@ public class MCRBasicCommands {
         MCRCommandLineInterface.output("The following commands can be used:");
         MCRCommandLineInterface.output("");
 
-        MCRCommandManager
+        MCRCommandLineInterface
             .getKnownCommands().entrySet().stream().forEach(e -> {
                 outputGroup(e.getKey());
                 e.getValue().forEach(org.mycore.frontend.cli.MCRCommand::outputHelp);
@@ -116,7 +116,7 @@ public class MCRBasicCommands {
      */
     @MCRCommand(syntax = "help {0}", help = "Show the help text for the commands beginning with {0}.", order = 10)
     public static void listKnownCommandsBeginningWithPrefix(String pattern) {
-        SortedMap<String, List<org.mycore.frontend.cli.MCRCommand>> matchingCommands = MCRCommandManager
+        SortedMap<String, List<org.mycore.frontend.cli.MCRCommand>> matchingCommands = MCRCommandLineInterface
             .getKnownCommands().entrySet().stream()
             .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().stream()
                 .filter(cmd -> cmd.getSyntax().contains(pattern) || cmd.getHelpText().contains(pattern))

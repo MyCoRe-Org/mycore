@@ -27,8 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mycore.common.MCRTestConfiguration;
 import org.mycore.common.MCRTestProperty;
 import org.mycore.common.processing.impl.MCRCentralProcessableRegistry;
-import org.mycore.frontend.cli.MCRCommand;
-import org.mycore.frontend.cli.MCRCommandManager;
+import org.mycore.frontend.cli.annotation.MCRCommand;
+import org.mycore.frontend.cli.annotation.MCRCommandGroup;
 import org.mycore.test.MCRJPAExtension;
 import org.mycore.test.MyCoReTest;
 
@@ -46,8 +46,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
     @MCRTestProperty(key = MCRCronjobManager.JOBS_CONFIG_PREFIX + "Command.Contexts", string = "CLI"),
     @MCRTestProperty(key = MCRCronjobManager.JOBS_CONFIG_PREFIX + "Command.CronType", string = "QUARTZ"),
     @MCRTestProperty(key = MCRCronjobManager.JOBS_CONFIG_PREFIX + "Command.Cron", string = "* * * * * ? *"),
-    @MCRTestProperty(key = MCRCronjobManager.JOBS_CONFIG_PREFIX + "Command.Command", string = "test command Hallo")
+    @MCRTestProperty(key = MCRCronjobManager.JOBS_CONFIG_PREFIX + "Command.Command", string = "test command Hallo"),
+    @MCRTestProperty(key = "MCR.CLI.Classes.Internal", classNameOf = MCRCommandCronJobTest.class)
 })
+@MCRCommandGroup(name = "test")
 public class MCRCommandCronJobTest {
 
     public static boolean commandRun;
@@ -57,11 +59,6 @@ public class MCRCommandCronJobTest {
     @Test
     public void runJob() throws InterruptedException {
         assertFalse(commandRun, "The command should not run yet!");
-        MCRCommandManager.getKnownCommands().put("test",
-            Stream
-                .of(new MCRCommand("test command {0}",
-                    "org.mycore.mcr.cronjob.MCRCommandCronJobTest.testCommand String", "just a test command."))
-                .collect(Collectors.toList()));
         MCRCronjobManager.getInstance().startUp(null);
         Thread.sleep(2000);
         assertTrue(commandRun, "The command should have been executed!");
@@ -69,6 +66,7 @@ public class MCRCommandCronJobTest {
         assertEquals("Welt", message, "Message should be the same");
     }
 
+    @MCRCommand(syntax = "test command {0}", help = "just a test command.")
     public static List<String> testCommand(String msg) {
         System.out.println(msg);
         commandRun = true;
