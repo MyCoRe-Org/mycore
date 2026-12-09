@@ -19,11 +19,14 @@
 package org.mycore.user.restapi.v2.resource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,10 +37,13 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mycore.restapi.MCRRestConstants;
 import org.mycore.test.MyCoReTest;
+import org.mycore.user.restapi.exception.MCRUserNotFoundException;
+import org.mycore.user.restapi.v2.MCRUserObjectMapper;
 import org.mycore.user.restapi.v2.MCRUserService;
 import org.mycore.user.restapi.v2.dto.MCRCreateUserRequest;
 import org.mycore.user.restapi.v2.dto.MCRUpdateUserRequest;
@@ -45,11 +51,11 @@ import org.mycore.user.restapi.v2.dto.MCRUserDetail;
 import org.mycore.user.restapi.v2.dto.MCRUserStandard;
 import org.mycore.user.restapi.v2.dto.MCRUserSummary;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.github.fge.jsonpatch.JsonPatch;
 
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -189,34 +195,28 @@ class MCRUsersTest {
         Response response = resource.updateUser("alice", dto);
 
         assertEquals(204, response.getStatus());
-        verify(userService).updateUser("alice", dto);
+        verify(userService).updateUser("alice", dto, true);
+    }
+
+    @Test
+    void updateUserShouldThrowNotFoundWhenUserMissing() {
+        MCRUpdateUserRequest dto = buildUpdateUserRequest();
+        when(userService.updateUser("nobody", dto, true)).thenThrow(new MCRUserNotFoundException("nobody"));
+
+        assertThrows(NotFoundException.class, () -> resource.updateUser("nobody", dto));
+    }
+
+    @Test
+    void updateUserShouldThrowBadRequestWhenBodyNull() {
+        assertThrows(BadRequestException.class, () -> resource.updateUser("alice", null));
+        verify(userService, never()).updateUser(any(), any(MCRUpdateUserRequest.class), eq(true));
     }
 
     @Test
     void patchUserShouldReturn204() throws Exception {
-        String patchJson = "[{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]";
-        ObjectMapper realMapper = new ObjectMapper()
-            .registerModule(new JavaTimeModule());
-        JsonPatch patch = realMapper.readValue(patchJson, JsonPatch.class);
+        MCRUpdateUserRequest request = patchAlice(null, "[{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]");
 
-        MCRUserDetail existing = new MCRUserDetail(
-            "alice", "Alice", null, null, false, null, Map.of(), null, List.of(), List.of()
-        );
-        JsonNode userNode = realMapper.valueToTree(existing);
-        JsonNode patchedNode = patch.apply(userNode);
-
-        MCRUsers.MCRUserPatchState state = new MCRUsers.MCRUserPatchState(
-            "Bob", null, null, null, false, null, null, null, null
-        );
-
-        when(userService.getUserDetail("alice")).thenReturn(existing);
-        when(objectMapper.valueToTree(existing)).thenReturn(userNode);
-        when(objectMapper.treeToValue(patchedNode, MCRUsers.MCRUserPatchState.class)).thenReturn(state);
-
-        Response response = resource.patchUser("alice", patch);
-
-        assertEquals(204, response.getStatus());
-        verify(userService).updateUser("alice", state.toUpdateRequest());
+        assertEquals("Bob", request.name());
     }
 
     @Test
@@ -225,6 +225,139 @@ class MCRUsersTest {
 
         assertEquals(204, response.getStatus());
         verify(userService).deleteUser("alice");
+    }
+
+    @Test
+    void patchUserShouldKeepPasswordHint() throws Exception {
+        MCRUpdateUserRequest request =
+            patchAlice("hint", "[{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]");
+
+        assertEquals("Bob", request.name());
+        assertEquals("hint", request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldReplacePasswordHint() throws Exception {
+        MCRUpdateUserRequest request =
+            patchAlice("hint", "[{\"op\":\"replace\",\"path\":\"/passwordHint\",\"value\":\"new hint\"}]");
+
+        assertEquals("Alice", request.name());
+        assertEquals("new hint", request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldReplacePasswordHintWhenNoneIsSet() throws Exception {
+        MCRUpdateUserRequest request =
+            patchAlice(null, "[{\"op\":\"replace\",\"path\":\"/passwordHint\",\"value\":\"new hint\"}]");
+
+        assertEquals("new hint", request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldRemovePasswordHint() throws Exception {
+        MCRUpdateUserRequest request = patchAlice("hint", "[{\"op\":\"remove\",\"path\":\"/passwordHint\"}]");
+
+        assertNull(request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldReplaceEmptyEmail() throws Exception {
+        MCRUpdateUserRequest request =
+            patchAlice(null, "[{\"op\":\"replace\",\"path\":\"/email\",\"value\":\"alice@example.org\"}]");
+
+        assertEquals("alice@example.org", request.email());
+    }
+
+    @Test
+    void patchUserShouldIgnoreRemoveOfEmptyEmail() throws Exception {
+        MCRUpdateUserRequest request = patchAlice(null, "[{\"op\":\"remove\",\"path\":\"/email\"}]");
+
+        assertNull(request.email());
+    }
+
+    @Test
+    void patchUserShouldAcceptTestOfDetailedView() throws Exception {
+        String detail = MCRUserObjectMapper.INSTANCE.writeValueAsString(alice());
+        MCRUpdateUserRequest request = patchAlice("hint", "[{\"op\":\"test\",\"path\":\"\",\"value\":" + detail
+            + "},{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]");
+
+        assertEquals("Bob", request.name());
+        assertEquals("hint", request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldKeepPasswordHintWhenReplacingWholeDocument() throws Exception {
+        MCRUpdateUserRequest request = patchAlice("hint",
+            "[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"name\":\"Bob\",\"locked\":false}}]");
+
+        assertEquals("Bob", request.name());
+        assertEquals("hint", request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldAllowReadingPasswordHintSetByPatch() throws Exception {
+        MCRUpdateUserRequest request =
+            patchAlice("hint", "[{\"op\":\"add\",\"path\":\"/passwordHint\",\"value\":\"x\"},"
+                + "{\"op\":\"test\",\"path\":\"/passwordHint\",\"value\":\"x\"}]");
+
+        assertEquals("x", request.passwordHint());
+    }
+
+    @Test
+    void patchUserShouldNotExposePasswordHintToCopy() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"copy\",\"from\":\"/passwordHint\",\"path\":\"/name\"}]");
+    }
+
+    @Test
+    void patchUserShouldNotExposePasswordHintToTest() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"test\",\"path\":\"/passwordHint\",\"value\":\"hint\"}]");
+    }
+
+    @Test
+    void patchUserShouldRejectNullDocument() throws Exception {
+        assertPatchAliceRejected("[{\"op\":\"replace\",\"path\":\"\",\"value\":null}]");
+    }
+
+    @Test
+    void patchUserShouldThrowBadRequestWhenPatchNull() {
+        assertThrows(BadRequestException.class, () -> resource.patchUser("alice", null));
+    }
+
+    @Test
+    void patchUserShouldThrowNotFoundWhenUserMissing() throws Exception {
+        when(userService.getPatchSource("nobody")).thenThrow(new MCRUserNotFoundException("nobody"));
+        JsonPatch patch = MCRUserObjectMapper.INSTANCE.readValue(
+            "[{\"op\":\"replace\",\"path\":\"/name\",\"value\":\"Bob\"}]", JsonPatch.class);
+        MCRUsers patchResource = new MCRUsers(userService, MCRUserObjectMapper.INSTANCE);
+
+        assertThrows(NotFoundException.class, () -> patchResource.patchUser("nobody", patch));
+    }
+
+    private static MCRUserDetail alice() {
+        return new MCRUserDetail("alice", "Alice", null, null, false, null, Map.of(), null, List.of(), List.of());
+    }
+
+    private MCRUpdateUserRequest patchAlice(String passwordHint, String patchJson) throws Exception {
+        when(userService.getPatchSource("alice"))
+            .thenReturn(new MCRUserService.MCRUserPatchSource(alice(), passwordHint));
+        JsonPatch patch = MCRUserObjectMapper.INSTANCE.readValue(patchJson, JsonPatch.class);
+
+        Response response = new MCRUsers(userService, MCRUserObjectMapper.INSTANCE).patchUser("alice", patch);
+
+        assertEquals(204, response.getStatus());
+        ArgumentCaptor<MCRUpdateUserRequest> captor = ArgumentCaptor.forClass(MCRUpdateUserRequest.class);
+        verify(userService).updateUser(eq("alice"), captor.capture());
+        return captor.getValue();
+    }
+
+    private void assertPatchAliceRejected(String patchJson) throws Exception {
+        when(userService.getPatchSource("alice"))
+            .thenReturn(new MCRUserService.MCRUserPatchSource(alice(), "hint"));
+        JsonPatch patch = MCRUserObjectMapper.INSTANCE.readValue(patchJson, JsonPatch.class);
+        MCRUsers patchResource = new MCRUsers(userService, MCRUserObjectMapper.INSTANCE);
+
+        assertThrows(BadRequestException.class, () -> patchResource.patchUser("alice", patch));
+        verify(userService, never()).updateUser(any(), any(MCRUpdateUserRequest.class));
     }
 
     private void setField(Object target, String fieldName, Object value) throws Exception {
