@@ -450,6 +450,36 @@ public class MCROCFLDefaultRemoteTemporaryStorageTest extends MCROCFLStorageTest
         }
     }
 
+    /**
+     * One write can evict several entries. Their files must be deleted without leaving temporary files, and the
+     * removals must be appended to the journal in LRU order.
+     */
+    @TestTemplate
+    public void evictSeveralEntriesAtOnce() throws IOException {
+        storage.setEvictionStrategy(new FileCountEvictionStrategy(Integer.MAX_VALUE));
+        MCRDigest digest3 = storage.write(path3.getFileName().toString(), new byte[] { 3 });
+        storage.setEvictionStrategy(new FileCountEvictionStrategy(1));
+        MCRDigest digest4 = storage.write("file4", new byte[] { 4 });
+
+        assertEquals(1, storage.count(), "only the last written entry should be left");
+        assertTrue(storage.exists(digest4), "digest4 should exist");
+        List<MCRDigest> evicted = List.of(digest1, digest2, digest3);
+        for (MCRDigest digest : evicted) {
+            assertFalse(Files.exists(toCachePath(digest)), "the file of " + digest + " should be deleted");
+        }
+        try (Stream<Path> files = Files.list(storage.getRoot())) {
+            assertEquals(List.of(), files.filter(file -> file.getFileName().toString().startsWith("tmp-")).toList(),
+                "no temporary file should be left");
+        }
+        List<String> lines = Files.readAllLines(journalFile());
+        List<String> lastLines = lines.subList(lines.size() - evicted.size(), lines.size());
+        for (int i = 0; i < evicted.size(); i++) {
+            String line = lastLines.get(i);
+            assertTrue(line.startsWith("REMOVE|") && line.endsWith(":" + evicted.get(i).toHexString()),
+                "the journal should end with the removals in LRU order, but was " + lastLines);
+        }
+    }
+
     private Path writeTempFile(String fileName, Duration age) throws IOException {
         Path tempFile = storage.getRoot().resolve(fileName);
         Files.write(tempFile, new byte[] { 6 });

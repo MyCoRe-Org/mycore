@@ -89,9 +89,9 @@ import org.mycore.ocfl.niofs.MCROCFLDigestCalculator;
  *     <b>Concurrency:</b>
  *     Designed for safe use in a multithreaded environment. The cache index, the allocation and the journal
  *     appends are guarded by one lock. The short file operations that have to match the index run under the same
- *     lock: moving a new file to its final path, deleting an evicted file and checking whether a cached file still
- *     exists. Downloads, digest calculations and writes of temporary files run outside the lock. The lock is always
- *     taken before the lock of the journal.
+ *     lock: moving a new file to its final path, moving an evicted file to a temporary file and checking whether a
+ *     cached file still exists. Downloads, digest calculations, writes of temporary files and deleting evicted files
+ *     run outside the lock. The lock is always taken before the lock of the journal.
  *   </li>
  *   <li>
  *     <b>Transactional Writes:</b>
@@ -587,8 +587,9 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     /**
      * Adds a completely written temporary file to the cache: moves it to its final path, adds it to the index and
      * the journal and evicts other entries if necessary. All of this runs under the {@link #lock}, so the index and
-     * the files on disk are changed together. If the content was cached by another thread in the meantime, the
-     * existing entry is only touched and the temporary file is left for the caller to delete.
+     * the files on disk are changed together. Only the files of evicted entries are deleted after the lock is
+     * released, see {@link #rollOver()}. If the content was cached by another thread in the meantime, the existing
+     * entry is only touched and the temporary file is left for the caller to delete.
      *
      * @param tempFile the temporary file with the content
      * @param digest the digest of the content
@@ -597,14 +598,16 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
      */
     private void addToCache(Path tempFile, MCRDigest digest, long size, String originalFileName)
         throws IOException {
+        List<Path> evictedFiles;
         synchronized (lock) {
             if (touch(digest) != null) {
                 return;
             }
             moveToFinalPath(tempFile, toCachePath(digest));
             cacheUpdate(digest, size, originalFileName);
-            rollOver();
+            evictedFiles = rollOver();
         }
+        deleteEvictedFiles(evictedFiles);
     }
 
     /**
@@ -687,29 +690,69 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
 
     /**
      * Performs cache rollover based on the eviction strategy. If the strategy indicates eviction is needed,
-     * the least recently used items are removed from the cache and filesystem until the condition is met.
-     * Called with {@link #lock} held.
+     * the least recently used items are removed from the cache until the condition is met. Called with
+     * {@link #lock} held.
+     * <p>
+     * The file of each evicted entry is moved to a temporary file, so its final path is freed together with the
+     * index entry and a concurrent write of the same content is never deleted. Moving a file takes the same short
+     * time regardless of its size, deleting a large file does not. The temporary files are returned to be deleted
+     * after the lock is released. The removals are appended to the journal at once.
+     *
+     * @return the temporary files of the evicted entries
      */
-    private void rollOver() {
+    private List<Path> rollOver() {
+        List<CacheEvent> removeEvents = new ArrayList<>();
+        List<Path> evictedFiles = new ArrayList<>();
         while (!this.cache.isEmpty() && evictionStrategy.shouldEvict(this)) {
-            // firstEntry() does not count as an access, so it does not change the order
-            evict(this.cache.firstEntry().getKey());
+            // the first entry is the least recently used one
+            FileInfo fileInfo = this.cache.pollFirstEntry().getValue();
+            this.totalAllocation -= fileInfo.size();
+            removeEvents.add(new CacheEvent.Remove(fileInfo.digest()));
+            Path evictedFile = moveToTempFile(fileInfo.digest());
+            if (evictedFile != null) {
+                evictedFiles.add(evictedFile);
+            }
+        }
+        try {
+            journal.appendAll(removeEvents);
+        } catch (IOException ioException) {
+            LOGGER.error(() -> "Failed to append the removal of " + removeEvents.size()
+                + " evicted entries to the journal.", ioException);
+        }
+        return evictedFiles;
+    }
+
+    /**
+     * Moves the cached file of the given digest to a new temporary file. Called with {@link #lock} held.
+     *
+     * @return the temporary file, or {@code null} if the file does not exist or could not be moved
+     */
+    private Path moveToTempFile(MCRDigest digest) {
+        Path path = toCachePath(digest);
+        try {
+            Path tempFile = newTempFile();
+            Files.move(path, tempFile);
+            return tempFile;
+        } catch (NoSuchFileException noSuchFileException) {
+            // already deleted, for example by another process using the same directory
+            return null;
+        } catch (IOException ioException) {
+            LOGGER.error(() -> "Unable to remove " + path + " from remote cache.", ioException);
+            return null;
         }
     }
 
     /**
-     * Removes the cache entry of the given digest and deletes its file. Called with {@link #lock} held, so no
-     * concurrent write of the same content can happen between the two.
+     * Deletes the temporary files of evicted entries. Called without {@link #lock} held. Files that could not be
+     * deleted are removed on startup, see {@link #deleteStaleTempFiles()}.
      */
-    private void evict(MCRDigest digest) {
-        if (cacheRemove(digest) == null) {
-            return;
-        }
-        Path path = toCachePath(digest);
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException ioException) {
-            LOGGER.error(() -> "Unable to remove " + path + " from remote cache.", ioException);
+    private static void deleteEvictedFiles(List<Path> evictedFiles) {
+        for (Path evictedFile : evictedFiles) {
+            try {
+                Files.deleteIfExists(evictedFile);
+            } catch (IOException ioException) {
+                LOGGER.error(() -> "Unable to delete the evicted file " + evictedFile + ".", ioException);
+            }
         }
     }
 
