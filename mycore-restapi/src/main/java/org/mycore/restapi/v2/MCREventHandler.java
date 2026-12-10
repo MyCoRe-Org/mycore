@@ -270,8 +270,9 @@ class MCREventHandler {
         }
 
         public void sendEvent(MCREvent evt, Path path, BasicFileAttributes attrs) {
-            if (!(path instanceof MCRPath) || !(attrs instanceof MCRFileAttributes)) {
-                LogManager.getLogger().warn("Cannot handle {} {}", path.getClass(), attrs.getClass());
+            if (!(path instanceof MCRPath) || attrs != null && !(attrs instanceof MCRFileAttributes)) {
+                LogManager.getLogger().warn("Cannot handle {} {}", path.getClass(),
+                    attrs == null ? null : attrs.getClass());
                 return;
             }
             JsonObject file = new JsonObject();
@@ -285,9 +286,11 @@ class MCREventHandler {
             file.addProperty("uri", uri);
             file.addProperty("derivate", derId);
             file.addProperty("object", objId);
-            file.addProperty("size", attrs.size());
-            file.addProperty("modified", attrs.lastModifiedTime().toInstant().toString());
-            file.addProperty("md5", ((MCRFileAttributes) attrs).md5sum());
+            if (attrs != null) {
+                file.addProperty("size", attrs.size());
+                file.addProperty("modified", attrs.lastModifiedTime().toInstant().toString());
+                file.addProperty("md5", ((MCRFileAttributes) attrs).md5sum());
+            }
             file.addProperty("mimeType", context.getMimeType(path.getFileName().toString()));
             OutboundSseEvent event = sse.newEventBuilder()
                 .mediaType(MediaType.APPLICATION_JSON_TYPE)
