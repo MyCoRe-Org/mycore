@@ -35,6 +35,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import javax.xml.transform.TransformerException;
 
@@ -92,6 +94,10 @@ public class MCRServlet extends HttpServlet {
 
     private static String ACCESS_CONTROL_ALLOW_ORIGIN = "Access-Control-Allow-Origin";
 
+    private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+
+    private Set<String> originCheckMethods = Set.of();
+
     public static MCRLayoutService getLayoutService() {
         return LAYOUT_SERVICE;
     }
@@ -114,6 +120,23 @@ public class MCRServlet extends HttpServlet {
         if (disabled) {
             throw new UnavailableException("Servlet " + servletName + " is disabled in configuration.");
         }
+        originCheckMethods = getOriginCheckMethods(servletName);
+    }
+
+    static Set<String> getOriginCheckMethods(String servletName) {
+        String prefix = "MCR.Servlet." + servletName + ".OriginCheck.";
+        if (MCRConfiguration2.getBoolean(prefix + "Disabled").orElse(false)) {
+            return Set.of();
+        }
+        String methods = MCRConfiguration2.getString(prefix + "Methods")
+            .orElseGet(() -> MCRConfiguration2.getStringOrThrow("MCR.Servlet.OriginCheck.Methods"));
+        return MCRConfiguration2.splitValue(methods)
+            .map(method -> method.toUpperCase(Locale.ROOT))
+            .collect(Collectors.toUnmodifiableSet());
+    }
+
+    static boolean isOriginCheckRequired(Set<String> originCheckMethods, String method) {
+        return originCheckMethods.contains("HEAD".equals(method) ? "GET" : method);
     }
 
     /**
@@ -317,6 +340,13 @@ public class MCRServlet extends HttpServlet {
         MCRSession session = MCRSessionMgr.getCurrentSession();
 
         try {
+            if (!isOriginAccepted(job)) {
+                LOGGER.warn("Rejected cross-origin {} request to {} (Sec-Fetch-Site: {}, Origin: {}, Referer: {})",
+                    req.getMethod(), getServletName(), req.getHeader("Sec-Fetch-Site"), req.getHeader("Origin"),
+                    req.getHeader("Referer"));
+                res.sendError(HttpServletResponse.SC_FORBIDDEN, "Cross-origin request rejected");
+                return;
+            }
             // transaction around 1st phase of request
             Exception thinkException = processThinkPhase(job);
             // first phase completed, start rendering phase
@@ -340,6 +370,15 @@ public class MCRServlet extends HttpServlet {
         } finally {
             cleanupMCRSession(req, getServletName());
         }
+    }
+
+    private boolean isOriginAccepted(MCRServletJob job) {
+        HttpServletRequest req = job.getRequest();
+        String method = req.getMethod();
+        if (!isOriginCheckRequired(originCheckMethods, method)) {
+            return true;
+        }
+        return MCRFrontendUtil.isSameOriginRequest(req, !SAFE_METHODS.contains(method));
     }
 
     private boolean isHandleExceptionComplete(HttpServletRequest req, Exception ex) {
