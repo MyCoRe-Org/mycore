@@ -18,17 +18,37 @@
 
 package org.mycore.mods.merger;
 
+import java.util.List;
+
+import org.mycore.common.config.MCRConfiguration2;
+import org.mycore.common.config.annotation.MCRProperty;
+
 /**
  * Merges MODS elements that must occur only once per type.
- * So if they have the same name and the same type attribute value,
+ * So if they have the same name and the same values of the key attributes,
  * they are regarded to represent the same information.
+ * A missing attribute counts as an empty value.
+ * <p>
+ * The key attributes are configured by the optional list property <code>Attributes</code>,
+ * the default is <code>type</code>:
+ * <pre>
+ * MCR.MODS.Merger.originInfo=org.mycore.mods.merger.MCRUniqueTypeMerger
+ * MCR.MODS.Merger.originInfo.Attributes=eventType
+ * </pre>
  *
  * @author Frank Lützenkirchen
  */
 public class MCRUniqueTypeMerger extends MCRMerger {
 
-    private String getType() {
-        return this.element.getAttributeValue("type", "");
+    private List<String> attributes = List.of("type");
+
+    @MCRProperty(name = "Attributes", required = false)
+    public void setAttributes(String attributes) {
+        this.attributes = MCRConfiguration2.splitValue(attributes).toList();
+    }
+
+    private List<String> getKey() {
+        return attributes.stream().map(attribute -> this.element.getAttributeValue(attribute, "")).toList();
     }
 
     @Override
@@ -36,6 +56,6 @@ public class MCRUniqueTypeMerger extends MCRMerger {
         if (!sameElementName(other)) {
             return false;
         }
-        return other instanceof MCRUniqueTypeMerger typeMerger && this.getType().equals(typeMerger.getType());
+        return other instanceof MCRUniqueTypeMerger typeMerger && this.getKey().equals(typeMerger.getKey());
     }
 }

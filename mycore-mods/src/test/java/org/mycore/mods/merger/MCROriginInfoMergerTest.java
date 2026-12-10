@@ -42,4 +42,39 @@ public class MCROriginInfoMergerTest {
             + "[mods:dateOther[@type='submitted']='2018']]";
         MCRMergerTest.test(a, b, e);
     }
+
+    @Test
+    public void testDifferentEventTypes() throws Exception {
+        String a = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017'][mods:publisher='Elsevier']]";
+        String b = "[mods:originInfo[@eventType='online'][mods:dateIssued='2016']]";
+        String e = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017'][mods:publisher='Elsevier']]"
+            + "[mods:originInfo[@eventType='online'][mods:dateIssued='2016']]";
+        MCRMergerTest.test(a, b, e);
+    }
+
+    @Test
+    public void testSameEventType() throws Exception {
+        String a = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017']]";
+        String b = "[mods:originInfo[@eventType='publication'][mods:publisher='Elsevier']]";
+        String e = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017'][mods:publisher='Elsevier']]";
+        MCRMergerTest.test(a, b, e);
+    }
+
+    @Test
+    public void testDateIssuedPoints() throws Exception {
+        String a = "[mods:originInfo[mods:dateIssued[@point='start']='2019']]";
+        String b = "[mods:originInfo[mods:dateIssued='2020'][mods:dateIssued[@point='end']='2021']]";
+        String e = "[mods:originInfo[mods:dateIssued[@point='start']='2019']"
+            + "[mods:dateIssued='2020'][mods:dateIssued[@point='end']='2021']]";
+        MCRMergerTest.test(a, b, e);
+    }
+
+    @Test
+    public void testDateOtherPoints() throws Exception {
+        String a = "[mods:originInfo[mods:dateOther[@type='reviewed'][@point='start']='2017']]";
+        String b = "[mods:originInfo[mods:dateOther[@type='reviewed'][@point='end']='2018']]";
+        String e = "[mods:originInfo[mods:dateOther[@type='reviewed'][@point='start']='2017']"
+            + "[mods:dateOther[@type='reviewed'][@point='end']='2018']]";
+        MCRMergerTest.test(a, b, e);
+    }
 }
