@@ -52,6 +52,18 @@ public class MCROCFLJournalTest {
         assertEquals(List.of(journalFile), listFiles(), "no temporary file should be left");
     }
 
+    @Test
+    public void appendAll() throws IOException {
+        Path journalFile = tempDir.resolve("journal");
+        try (MCROCFLJournal<String> journal = newJournal(journalFile)) {
+            journal.append("a");
+            journal.appendAll(List.of("b", "c"));
+            journal.appendAll(List.of());
+            journal.append("d");
+        }
+        assertEquals(List.of("a", "b", "c", "d"), Files.readAllLines(journalFile));
+    }
+
     /**
      * A failed compaction must neither leave a temporary file nor the journal closed.
      */
