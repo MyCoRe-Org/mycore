@@ -291,30 +291,34 @@ public class MCROCFLDefaultRemoteTemporaryStorageTest extends MCROCFLStorageTest
     }
 
     /**
-     * Temporary files of interrupted downloads are deleted on startup once they are stale. Younger temporary files
-     * may be downloads of another process in progress, cache files without a journal entry are complete and are
-     * taken over by the next write of the same content: both are kept.
+     * Temporary files of interrupted downloads and journal compactions are deleted on startup once they are stale.
+     * Younger temporary files may be downloads or compactions of another process in progress, cache files without a
+     * journal entry are complete and are taken over by the next write of the same content: both are kept.
      */
     @TestTemplate
     public void initDeletesStaleTempFiles() throws IOException {
+        Duration staleTempFileAge = Duration.ofHours(1);
         Path source = Files.createTempFile("orphan", ".txt");
         try {
             Files.write(source, new byte[] { 7, 7, 7 });
             MCRDigest orphanDigest = writeOrphan(source, new byte[] { 7, 7, 7 });
-            Path staleTempFile = storage.getRoot().resolve("tmp-interrupted-download");
-            Files.write(staleTempFile, new byte[] { 6 });
-            Files.setLastModifiedTime(staleTempFile, FileTime.from(Instant.now()
-                .minus(MCROCFLDefaultRemoteTemporaryStorage.STALE_TEMP_FILE_AGE).minus(Duration.ofMinutes(1))));
-            Path recentTempFile = storage.getRoot().resolve("tmp-download-in-progress");
-            Files.write(recentTempFile, new byte[] { 5 });
+            Duration staleAge = staleTempFileAge.plusMinutes(1);
+            Path staleTempFile = writeTempFile("tmp-interrupted-download", staleAge);
+            Path recentTempFile = writeTempFile("tmp-download-in-progress", Duration.ZERO);
+            String journalFileName = MCROCFLDefaultRemoteTemporaryStorage.JOURNAL_CACHE_FILE;
+            Path staleTempJournal = writeTempFile(journalFileName + ".interrupted.tmp", staleAge);
+            Path recentTempJournal = writeTempFile(journalFileName + ".in-progress.tmp", Duration.ZERO);
             storage.close();
 
             try (MCROCFLDefaultRemoteTemporaryStorage newStorage = new MCROCFLDefaultRemoteTemporaryStorage(
                 storage.getRoot(),
                 new FileCountEvictionStrategy(10),
-                MCROCFLFileSystemProvider.get().getDigestCalculator())) {
+                MCROCFLFileSystemProvider.get().getDigestCalculator(),
+                staleTempFileAge, 2)) {
                 assertFalse(Files.exists(staleTempFile), "the stale temporary file should be deleted");
                 assertTrue(Files.exists(recentTempFile), "the recent temporary file should be kept");
+                assertFalse(Files.exists(staleTempJournal), "the stale temporary journal should be deleted");
+                assertTrue(Files.exists(recentTempJournal), "the recent temporary journal should be kept");
                 assertTrue(Files.exists(toCachePath(orphanDigest)), "the orphaned cache file should be kept");
                 assertArrayEquals(new byte[] { 1 }, read(newStorage, digest1));
                 assertArrayEquals(new byte[] { 2 }, read(newStorage, digest2));
@@ -379,6 +383,13 @@ public class MCROCFLDefaultRemoteTemporaryStorageTest extends MCROCFLStorageTest
             assertEquals(3, newStorage.count(), "the journal should contain all three entries");
             assertTrue(newStorage.exists(digest3), "digest3 should be appended to the new journal");
         }
+    }
+
+    private Path writeTempFile(String fileName, Duration age) throws IOException {
+        Path tempFile = storage.getRoot().resolve(fileName);
+        Files.write(tempFile, new byte[] { 6 });
+        Files.setLastModifiedTime(tempFile, FileTime.from(Instant.now().minus(age)));
+        return tempFile;
     }
 
     private Path journalFile() {

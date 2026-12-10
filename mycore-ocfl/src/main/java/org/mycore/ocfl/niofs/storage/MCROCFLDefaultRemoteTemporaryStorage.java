@@ -76,8 +76,8 @@ import org.mycore.ocfl.niofs.MCROCFLDigestCalculator;
  *   <li><b>Journaling for Persistence:</b> All cache operations (add, remove) are logged to a journal file.
  *   This ensures that the cache state can be fully restored after an application restart, preventing the need to
  *   re-verify all cached files. The journal is compacted on startup if it contains much more events than cache
- *   entries. Temporary files of downloads that were interrupted, for example by a crash, are deleted on startup once
- *   they are older than {@link #STALE_TEMP_FILE_AGE}.</li>
+ *   entries. Temporary files of downloads and compactions that were interrupted, for example by a crash, are deleted
+ *   on startup once they are older than a configurable age.</li>
  *   <li>
  *     <b>Shared Use by Several Processes:</b>
  *     Several processes may use the same directory, like the command line interface while the web application is
@@ -112,15 +112,17 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     private static final String TEMP_FILE_PREFIX = "tmp-";
 
     /**
-     * Minimum age of a temporary file before it is deleted on startup. Younger files may be downloads of another
-     * process using the same directory that are still in progress.
+     * Property with the default for the minimum age of a temporary file before it is deleted on startup, as an
+     * ISO-8601 duration.
      */
-    static final Duration STALE_TEMP_FILE_AGE = Duration.ofHours(24);
+    public static final String DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY
+        = "MCR.OCFL.RemoteTemporaryStorage.Default.StaleTempFileAge";
 
     /**
-     * The journal is compacted on startup if it contains more than this factor times the number of cache entries.
+     * Property with the default for the factor that triggers the compaction of the journal on startup.
      */
-    private static final int COMPACT_ON_STARTUP_FACTOR = 2;
+    public static final String DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY
+        = "MCR.OCFL.RemoteTemporaryStorage.Default.CompactOnStartupFactor";
 
     public static final String JOURNAL_CACHE_FILE = "cache.journal";
 
@@ -129,6 +131,17 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     private MCROCFLEvictionStrategy evictionStrategy;
 
     private final MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator;
+
+    /**
+     * Minimum age of a temporary file before it is deleted on startup. Younger files may be downloads of another
+     * process using the same directory that are still in progress.
+     */
+    private final Duration staleTempFileAge;
+
+    /**
+     * The journal is compacted on startup if it contains more than this factor times the number of cache entries.
+     */
+    private final int compactOnStartupFactor;
 
     private Map<MCRDigest, FileInfo> cache;
 
@@ -140,15 +153,38 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
 
     /**
      * Constructs a new {@code MCROCFLDefaultRemoteTemporaryStorage} with the specified root path and eviction strategy.
+     * The minimum age of stale temporary files and the factor for the compaction on startup are read from
+     * {@link #DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY} and {@link #DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY}.
      *
      * @param root the root directory for the storage.
      * @param evictionStrategy the strategy to use for evicting items
      */
     public MCROCFLDefaultRemoteTemporaryStorage(Path root, MCROCFLEvictionStrategy evictionStrategy,
         MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator) {
+        this(root, evictionStrategy, digestCalculator,
+            MCRConfiguration2.getOrThrow(DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY, Duration::parse),
+            MCRConfiguration2.getOrThrow(DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY, Integer::parseInt));
+    }
+
+    /**
+     * Constructs a new {@code MCROCFLDefaultRemoteTemporaryStorage}.
+     *
+     * @param root the root directory for the storage.
+     * @param evictionStrategy the strategy to use for evicting items
+     * @param digestCalculator the calculator for the digests of the cached content
+     * @param staleTempFileAge the minimum age of a temporary file before it is deleted on startup. Younger files may
+     *                         be downloads of another process using the same directory that are still in progress
+     * @param compactOnStartupFactor the journal is compacted on startup if it contains more than this factor times
+     *                               the number of cache entries
+     */
+    public MCROCFLDefaultRemoteTemporaryStorage(Path root, MCROCFLEvictionStrategy evictionStrategy,
+        MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator, Duration staleTempFileAge,
+        int compactOnStartupFactor) {
         this.root = root;
         this.evictionStrategy = evictionStrategy;
         this.digestCalculator = digestCalculator;
+        this.staleTempFileAge = Objects.requireNonNull(staleTempFileAge);
+        this.compactOnStartupFactor = compactOnStartupFactor;
         init();
     }
 
@@ -198,16 +234,18 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     }
 
     /**
-     * Deletes temporary files of interrupted downloads, see {@link #newTempFile()}. Only files older than
-     * {@link #STALE_TEMP_FILE_AGE} are deleted: younger ones may be downloads of another process in progress.
+     * Deletes temporary files of interrupted downloads, see {@link #newTempFile()}, and of interrupted journal
+     * compactions, see {@link MCROCFLJournal#getTempFileGlob()}. Only files older than {@link #staleTempFileAge} are
+     * deleted: younger ones may be downloads or compactions of another process in progress.
      * <p>
      * Cache files that are not in the cache index, because the process ended between writing the file and appending
      * to the journal, are kept. Their content matches their digest, and the next write of the same content takes
      * them over.
      */
     private void deleteStaleTempFiles() {
-        Instant threshold = Instant.now().minus(STALE_TEMP_FILE_AGE);
-        try (DirectoryStream<Path> tempFiles = Files.newDirectoryStream(root, TEMP_FILE_PREFIX + "*")) {
+        Instant threshold = Instant.now().minus(staleTempFileAge);
+        String glob = "{" + TEMP_FILE_PREFIX + "*," + journal.getTempFileGlob() + "}";
+        try (DirectoryStream<Path> tempFiles = Files.newDirectoryStream(root, glob)) {
             for (Path tempFile : tempFiles) {
                 try {
                     if (Files.isRegularFile(tempFile, LinkOption.NOFOLLOW_LINKS)
@@ -245,7 +283,7 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
      * state equals the journal, so compacting loses nothing that is in the journal.
      */
     private void compactOnStartup(long events) {
-        if (events <= (long) COMPACT_ON_STARTUP_FACTOR * count()) {
+        if (events <= (long) compactOnStartupFactor * count()) {
             return;
         }
         try {
@@ -736,6 +774,19 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
         @MCRInstance(name = "EvictionStrategy", valueClass = MCROCFLEvictionStrategy.class)
         public MCROCFLEvictionStrategy evictionStrategy;
 
+        /**
+         * The minimum age of a temporary file before it is deleted on startup, as an ISO-8601 duration.
+         */
+        @MCRProperty(name = "StaleTempFileAge", defaultName = DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY)
+        public String staleTempFileAge;
+
+        /**
+         * The journal is compacted on startup if it contains more than this factor times the number of cache
+         * entries.
+         */
+        @MCRProperty(name = "CompactOnStartupFactor", defaultName = DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY)
+        public String compactOnStartupFactor;
+
         @Override
         public MCROCFLDefaultRemoteTemporaryStorage get() {
             Path root = Path.of(this.path);
@@ -743,7 +794,8 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
             MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator =
                 (MCROCFLDigestCalculator<Path, MCRDigest>) MCRConfiguration2
                     .getSingleInstanceOfOrThrow(MCROCFLDigestCalculator.class, "MCR.Content.DigestCalculator");
-            return new MCROCFLDefaultRemoteTemporaryStorage(root, evictionStrategy, digestCalculator);
+            return new MCROCFLDefaultRemoteTemporaryStorage(root, evictionStrategy, digestCalculator,
+                Duration.parse(staleTempFileAge), Integer.parseInt(compactOnStartupFactor));
         }
 
     }

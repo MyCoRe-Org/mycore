@@ -78,6 +78,8 @@ import java.util.stream.Stream;
  */
 public class MCROCFLJournal<E> implements Closeable {
 
+    private static final String TEMP_FILE_SUFFIX = ".tmp";
+
     private final Path journalFile;
 
     private final JournalEntry.Serializer<E> serializer;
@@ -184,7 +186,8 @@ public class MCROCFLJournal<E> implements Closeable {
 
         // The temporary file is created with the default permissions, because after the move they apply to the
         // journal, and other processes may need to append to it.
-        Path tempJournalFile = journalFile.resolveSibling(journalFile.getFileName() + "." + UUID.randomUUID() + ".tmp");
+        Path tempJournalFile
+            = journalFile.resolveSibling(journalFile.getFileName() + "." + UUID.randomUUID() + TEMP_FILE_SUFFIX);
         try {
             // 2. Write the full state to the temporary file
             try (BufferedWriter tempWriter = Files.newBufferedWriter(tempJournalFile, StandardCharsets.UTF_8,
@@ -207,6 +210,18 @@ public class MCROCFLJournal<E> implements Closeable {
                 openWriter();
             }
         }
+    }
+
+    /**
+     * Returns a glob for {@link java.nio.file.Files#newDirectoryStream(Path, String)} in the directory of the journal
+     * that matches the temporary files of {@link #compact(JournalEntry.StateSnapshotter)}. A compaction that is
+     * interrupted, for example by a crash, leaves its temporary file behind. The journal does not delete these files
+     * itself, because a compaction of another process using the same journal may still be in progress.
+     *
+     * @return the glob for the temporary files of compactions
+     */
+    public String getTempFileGlob() {
+        return journalFile.getFileName() + ".*" + TEMP_FILE_SUFFIX;
     }
 
     /**
