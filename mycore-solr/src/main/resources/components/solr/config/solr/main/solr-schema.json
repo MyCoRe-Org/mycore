@@ -540,6 +540,12 @@
   },
   {
     "add-field": {
+      "name": "derivateModified",
+      "type": "pdate"
+    }
+  },
+  {
+    "add-field": {
       "name": "derivateOrder",
       "type": "pint"
     }
@@ -567,6 +573,12 @@
   {
     "add-field": {
       "name": "derivateURN",
+      "type": "string"
+    }
+  },
+  {
+    "add-field": {
+      "name": "extension",
       "type": "string"
     }
   },
