@@ -161,6 +161,12 @@
   },
   {
     "add-field": {
+      "name": "index",
+      "type": "pint"
+    }
+  },
+  {
+    "add-field": {
       "name": "linkType",
       "type": "string"
     }

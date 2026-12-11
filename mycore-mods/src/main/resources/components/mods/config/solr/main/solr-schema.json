@@ -180,6 +180,13 @@
     }
   },
   {
+    "add-dynamic-field": {
+      "name": "mods.relatedItem*",
+      "type": "string",
+      "multiValued": true
+    }
+  },
+  {
     "add-field": {
       "name": "mods.subject",
       "type": "text_general",
