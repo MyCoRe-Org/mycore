@@ -47,8 +47,7 @@ public class MCROriginInfoMergerTest {
     public void testDifferentEventTypes() throws Exception {
         String a = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017'][mods:publisher='Elsevier']]";
         String b = "[mods:originInfo[@eventType='online'][mods:dateIssued='2016']]";
-        String e = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017'][mods:publisher='Elsevier']]"
-            + "[mods:originInfo[@eventType='online'][mods:dateIssued='2016']]";
+        String e = a + b;
         MCRMergerTest.test(a, b, e);
     }
 
@@ -57,6 +56,16 @@ public class MCROriginInfoMergerTest {
         String a = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017']]";
         String b = "[mods:originInfo[@eventType='publication'][mods:publisher='Elsevier']]";
         String e = "[mods:originInfo[@eventType='publication'][mods:dateIssued='2017'][mods:publisher='Elsevier']]";
+        MCRMergerTest.test(a, b, e);
+    }
+
+    @Test
+    public void testMissingEventTypeIsPublication() throws Exception {
+        String a = "[mods:originInfo[mods:dateIssued='2017']]";
+        String b = "[mods:originInfo[@eventType='publication'][mods:publisher='Elsevier']]"
+            + "[mods:originInfo[@eventType='digitization'][mods:dateCaptured='2020']]";
+        String e = "[mods:originInfo[mods:dateIssued='2017'][@eventType='publication'][mods:publisher='Elsevier']]"
+            + "[mods:originInfo[@eventType='digitization'][mods:dateCaptured='2020']]";
         MCRMergerTest.test(a, b, e);
     }
 

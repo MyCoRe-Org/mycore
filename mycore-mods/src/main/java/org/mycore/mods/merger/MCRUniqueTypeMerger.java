@@ -19,36 +19,48 @@
 package org.mycore.mods.merger;
 
 import java.util.List;
+import java.util.Map;
 
 import org.mycore.common.config.MCRConfiguration2;
 import org.mycore.common.config.annotation.MCRProperty;
+import org.mycore.common.config.annotation.MCRRawProperties;
 
 /**
  * Merges MODS elements that must occur only once per type.
  * So if they have the same name and the same values of the key attributes,
  * they are regarded to represent the same information.
- * A missing attribute counts as an empty value.
  * <p>
- * The key attributes are configured by the optional list property <code>Attributes</code>,
- * the default is <code>type</code>:
+ * The key attributes are configured by the optional list property <code>KeyAttributes</code>,
+ * the default is <code>type</code>. A missing attribute counts as an empty value, unless another value
+ * is configured by the optional property <code>KeyAttributeDefaults.[attribute]</code>:
  * <pre>
  * MCR.MODS.Merger.originInfo=org.mycore.mods.merger.MCRUniqueTypeMerger
- * MCR.MODS.Merger.originInfo.Attributes=eventType
+ * MCR.MODS.Merger.originInfo.KeyAttributes=eventType
+ * MCR.MODS.Merger.originInfo.KeyAttributeDefaults.eventType=publication
  * </pre>
  *
  * @author Frank Lützenkirchen
  */
 public class MCRUniqueTypeMerger extends MCRMerger {
 
-    private List<String> attributes = List.of("type");
+    private List<String> keyAttributes = List.of("type");
 
-    @MCRProperty(name = "Attributes", required = false)
-    public void setAttributes(String attributes) {
-        this.attributes = MCRConfiguration2.splitValue(attributes).toList();
+    private Map<String, String> keyAttributeDefaults = Map.of();
+
+    @MCRProperty(name = "KeyAttributes", required = false)
+    public void setKeyAttributes(String keyAttributes) {
+        this.keyAttributes = MCRConfiguration2.splitValue(keyAttributes).toList();
+    }
+
+    @MCRRawProperties(namePattern = "KeyAttributeDefaults.*", required = false)
+    public void setKeyAttributeDefaults(Map<String, String> keyAttributeDefaults) {
+        this.keyAttributeDefaults = Map.copyOf(keyAttributeDefaults);
     }
 
     private List<String> getKey() {
-        return attributes.stream().map(attribute -> this.element.getAttributeValue(attribute, "")).toList();
+        return keyAttributes.stream()
+            .map(attribute -> element.getAttributeValue(attribute, keyAttributeDefaults.getOrDefault(attribute, "")))
+            .toList();
     }
 
     @Override
