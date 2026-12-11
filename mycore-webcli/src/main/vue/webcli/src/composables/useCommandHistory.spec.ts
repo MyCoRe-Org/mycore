@@ -41,6 +41,30 @@ describe('useCommandHistory', () => {
     expect(history.entries.value).toEqual(['process a', 'process b']);
   });
 
+  it('keeps all entries when executing a command recalled from an empty input', () => {
+    const history = useCommandHistory(() => 10);
+    history.addEntry('select values foo bar');
+    history.addEntry('list selected');
+
+    expect(history.browseUp('')).toBe('list selected');
+    expect(history.browseUp('')).toBe('select values foo bar');
+
+    history.finalizeExecution();
+    history.addEntry('select values foo bar');
+
+    expect(history.entries.value).toEqual(['select values foo bar', 'list selected', 'select values foo bar']);
+  });
+
+  it('restores the empty input when browsing back down without a draft', () => {
+    const history = useCommandHistory(() => 10);
+    history.addEntry('process a');
+    history.addEntry('process b');
+
+    expect(history.browseUp('')).toBe('process b');
+    expect(history.browseDown()).toBe('');
+    expect(history.entries.value).toEqual(['process a', 'process b']);
+  });
+
   it('clears persisted history', () => {
     const history = useCommandHistory(() => 10);
     history.addEntry('process a');
