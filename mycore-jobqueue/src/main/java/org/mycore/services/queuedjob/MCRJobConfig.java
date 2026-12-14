@@ -103,6 +103,34 @@ public interface MCRJobConfig {
     Integer retryDelayMultiplier();
 
     /**
+     * The maximum count of jobs of the given action that are started within {@link #rateLimitPeriod(Class)}. The job
+     * starts are spread evenly over the period. If empty, the start of jobs is not limited.
+     * @param action the action
+     * @return the optional count
+     */
+    Optional<Integer> rateLimitMaxJobs(Class<? extends MCRJobAction> action);
+
+    /**
+     * The maximum count of jobs of every action that are started within {@link #rateLimitPeriod()}.
+     * @return the optional count
+     * @see #rateLimitMaxJobs(Class)
+     */
+    Optional<Integer> rateLimitMaxJobs();
+
+    /**
+     * The period for {@link #rateLimitMaxJobs(Class)} of the given action.
+     * @param action the action
+     * @return the optional period as duration
+     */
+    Optional<Duration> rateLimitPeriod(Class<? extends MCRJobAction> action);
+
+    /**
+     * The period for {@link #rateLimitMaxJobs()} of all actions.
+     * @return the period as duration
+     */
+    Duration rateLimitPeriod();
+
+    /**
      * Returns the list of {@link MCRJobStatusListener} for the given action.
      * @param action the action
      * @return the list of listeners

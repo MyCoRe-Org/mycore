@@ -84,6 +84,10 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private final MCRJobConfig config;
 
+    private final Duration minJobInterval;
+
+    private long nextJobStart;
+
     MCRJobThreadStarter(Class<? extends MCRJobAction> action, MCRJobConfig config, MCRJobQueue jobQueue) {
         this.config = config;
         MCRShutdownHandler.getInstance().addCloseable(this);
@@ -100,6 +104,10 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         Integer maxTryCount = config.maxTryCount(action).orElseGet(config::maxTryCount);
         Boolean activated = config.activated(action).orElseGet(config::activated);
         Duration timeTillReset = config.timeTillReset(action).orElseGet(config::timeTillReset);
+        minJobInterval = config.rateLimitMaxJobs(action).or(config::rateLimitMaxJobs)
+            .filter(maxJobs -> maxJobs > 0)
+            .map(maxJobs -> config.rateLimitPeriod(action).orElseGet(config::rateLimitPeriod).dividedBy(maxJobs))
+            .orElse(Duration.ZERO);
 
         jobExecutor = new ActiveCountingThreadPoolExecutor(maxJobThreadCount, workQueue,
             new JobThreadFactory(getSimpleActionName()), activeThreads, listener);
@@ -109,6 +117,7 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         processableCollection.setProperty("maxTryCount", maxTryCount);
         processableCollection.setProperty("maxJobThreadCount", maxJobThreadCount);
         processableCollection.setProperty("timeTillReset", timeTillReset.toString());
+        processableCollection.setProperty("minJobInterval", minJobInterval.toString());
         MCRProcessableManager.getInstance().getRegistry().register(processableCollection);
     }
 
@@ -139,10 +148,11 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         LOGGER.info("JobManager for {} with {} thread(s) is started", action::getName, this::getMaxJobThreadCount);
         while (running) {
             try {
-                while (hasFreeJobThreads()) {
+                while (hasFreeJobThreads() && awaitRateLimit()) {
                     if (!scheduleNextJob()) {
                         break;
                     }
+                    nextJobStart = System.currentTimeMillis() + minJobInterval.toMillis();
                 }
                 listener.awaitSignal(ONE_MINUTE_IN_MS);
             } catch (PersistenceException e) {
@@ -160,6 +170,19 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
         LOGGER.info("{} thread finished", this::getName);
         MCRSessionMgr.releaseCurrentSession();
+    }
+
+    /**
+     * Waits until the next job may be started according to the configured rate limit.
+     * @return true if the job manager is still running
+     */
+    private boolean awaitRateLimit() throws InterruptedException {
+        long remaining = nextJobStart - System.currentTimeMillis();
+        while (running && remaining > 0) {
+            listener.awaitSignal(remaining);
+            remaining = nextJobStart - System.currentTimeMillis();
+        }
+        return running;
     }
 
     /**
