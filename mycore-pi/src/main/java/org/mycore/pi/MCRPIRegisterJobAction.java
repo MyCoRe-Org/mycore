@@ -21,9 +21,11 @@ package org.mycore.pi;
 import java.util.concurrent.ExecutionException;
 
 import org.mycore.common.MCRException;
+import org.mycore.pi.exceptions.MCRDatacenterRateLimitException;
 import org.mycore.pi.exceptions.MCRPersistentIdentifierException;
 import org.mycore.services.queuedjob.MCRJob;
 import org.mycore.services.queuedjob.MCRJobAction;
+import org.mycore.services.queuedjob.MCRJobRetryLaterException;
 
 public class MCRPIRegisterJobAction extends MCRJobAction {
 
@@ -64,6 +66,8 @@ public class MCRPIRegisterJobAction extends MCRJobAction {
     public void execute() throws ExecutionException {
         try {
             getRegistrationService().delegateAction(this.job.getParameters());
+        } catch (MCRDatacenterRateLimitException e) {
+            throw new MCRJobRetryLaterException(e.getMessage(), e);
         } catch (MCRPersistentIdentifierException e) {
             throw new ExecutionException(e);
         }

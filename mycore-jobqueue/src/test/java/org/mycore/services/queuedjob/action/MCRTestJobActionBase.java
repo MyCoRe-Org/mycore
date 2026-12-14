@@ -18,11 +18,14 @@
 
 package org.mycore.services.queuedjob.action;
 
+import java.util.concurrent.ExecutionException;
+
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.mycore.common.MCRException;
 import org.mycore.services.queuedjob.MCRJob;
 import org.mycore.services.queuedjob.MCRJobAction;
+import org.mycore.services.queuedjob.MCRJobRetryLaterException;
 
 /**
  * @author René Adler (eagle)
@@ -52,12 +55,16 @@ public abstract class MCRTestJobActionBase extends MCRJobAction {
     }
 
     @Override
-    public void execute() {
+    public void execute() throws ExecutionException {
         LOGGER.info("job num: {}", job.getParameter("count"));
         job.setParameter("done", "true");
 
         if (job.getParameters().containsKey("error") && Boolean.parseBoolean(job.getParameter("error"))) {
             throw new MCRException(ERROR_MESSAGE);
+        }
+
+        if (Boolean.parseBoolean(job.getParameter("retryLater"))) {
+            throw new MCRJobRetryLaterException(ERROR_MESSAGE, null);
         }
     }
 
