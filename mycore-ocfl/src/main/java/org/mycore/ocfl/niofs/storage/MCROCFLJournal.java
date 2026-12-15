@@ -30,6 +30,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -155,6 +156,24 @@ public class MCROCFLJournal<E> implements Closeable {
      * @throws IOException if the write operation fails or if the journal is not open.
      */
     public synchronized void append(E entry) throws IOException {
+        appendAll(List.of(entry));
+    }
+
+    /**
+     * Appends several entries to the journal in the given order. This operation is synchronized and thread-safe.
+     * Like {@link #append(Object)}, the writer is reopened first if the journal file was replaced or deleted by
+     * another process. This is checked once for all entries.
+     * <p>
+     * Each entry is flushed on its own, so it is written to the file in a single write and entries appended by
+     * another process at the same time only end up between two lines, never within one.
+     *
+     * @param entries The entries to log. If it is empty, nothing is done, even if the journal is not open.
+     * @throws IOException if the write operation fails or if the journal is not open.
+     */
+    public synchronized void appendAll(Collection<? extends E> entries) throws IOException {
+        if (entries.isEmpty()) {
+            return;
+        }
         if (journalWriter == null) {
             throw new IOException("Journal is not open. Call open() before appending.");
         }
@@ -162,9 +181,11 @@ public class MCROCFLJournal<E> implements Closeable {
             journalWriter.close();
             openWriter();
         }
-        journalWriter.write(serializer.apply(entry));
-        journalWriter.newLine();
-        journalWriter.flush();
+        for (E entry : entries) {
+            journalWriter.write(serializer.apply(entry));
+            journalWriter.newLine();
+            journalWriter.flush();
+        }
     }
 
     /**
