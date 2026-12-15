@@ -18,13 +18,22 @@
 
 package org.mycore.ocfl.niofs.storage;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -62,6 +71,50 @@ public class MCROCFLJournalTest {
             journal.append("d");
         }
         assertEquals(List.of("a", "b", "c", "d"), Files.readAllLines(journalFile));
+    }
+
+    @Test
+    public void appendAllNotOpen() throws IOException {
+        MCROCFLJournal<String> journal = newJournal(tempDir.resolve("journal"));
+        journal.close();
+
+        assertDoesNotThrow(() -> journal.appendAll(List.of()));
+        assertThrows(IOException.class, () -> journal.appendAll(List.of("a")));
+    }
+
+    /**
+     * Two journals on the same file behave like two processes sharing it. Batches larger than the buffer of the
+     * writer must not corrupt the lines of the other journal.
+     */
+    @Test
+    public void appendAllConcurrently() throws Exception {
+        Path journalFile = tempDir.resolve("journal");
+        int batches = 200;
+        List<String> batchA = Collections.nCopies(200, "a".repeat(145));
+        List<String> batchB = Collections.nCopies(200, "b".repeat(145));
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (MCROCFLJournal<String> journalA = newJournal(journalFile);
+            MCROCFLJournal<String> journalB = newJournal(journalFile);
+            ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> appendA = executor.submit(() -> appendBatches(journalA, batchA, batches, start));
+            Future<?> appendB = executor.submit(() -> appendBatches(journalB, batchB, batches, start));
+            appendA.get();
+            appendB.get();
+        }
+
+        Map<String, Long> lineCounts = Files.readAllLines(journalFile).stream()
+            .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+        long expected = (long) batches * batchA.size();
+        assertEquals(Map.of(batchA.getFirst(), expected, batchB.getFirst(), expected), lineCounts);
+    }
+
+    private static Void appendBatches(MCROCFLJournal<String> journal, List<String> batch, int batches,
+        CyclicBarrier start) throws Exception {
+        start.await();
+        for (int i = 0; i < batches; i++) {
+            journal.appendAll(batch);
+        }
+        return null;
     }
 
     /**
