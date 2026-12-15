@@ -114,7 +114,7 @@ public class MCRIIIFPresentationResource {
     protected Response.ResponseBuilder addHeaders(Response.ResponseBuilder builder) {
         return builder
             .header("Link",
-                "<http://iiif.io/api/presentation/2/context.json>\n;rel=\"http://www.w3.org/ns/json-ld#context\";type=\""
+                "<http://iiif.io/api/presentation/2/context.json>;rel=\"http://www.w3.org/ns/json-ld#context\";type=\""
                     + MCRIIIFMediaTypeHelper.APPLICATION_LD_JSON + "\"")
             .header("Access-Control-Allow-Origin", "*");
     }
