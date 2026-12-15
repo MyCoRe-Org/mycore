@@ -22,13 +22,20 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.net.URLConnection;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.CopyOption;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileAttribute;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -68,7 +75,17 @@ import org.mycore.ocfl.niofs.MCROCFLDigestCalculator;
  *   Least Recently Used (LRU) policy managed by an internal queue.</li>
  *   <li><b>Journaling for Persistence:</b> All cache operations (add, remove) are logged to a journal file.
  *   This ensures that the cache state can be fully restored after an application restart, preventing the need to
- *   re-verify all cached files.</li>
+ *   re-verify all cached files. The journal is compacted on startup if it contains much more events than cache
+ *   entries. Temporary files of downloads and compactions that were interrupted, for example by a crash, are deleted
+ *   on startup once they are older than a configurable age.</li>
+ *   <li>
+ *     <b>Shared Use by Several Processes:</b>
+ *     Several processes may use the same directory, like the command line interface while the web application is
+ *     running. This is best effort: each process has its own cache index and LRU queue, files are only deleted on
+ *     eviction or explicitly. A file evicted by another process is a cache miss and loaded again. All processes
+ *     append to the same journal, it is only compacted on startup, see {@link #compactJournal()}. Clearing the cache
+ *     should only be done while no other process uses the directory.
+ *   </li>
  *   <li>
  *     <b>Concurrency:</b>
  *     Designed for safe use in a multithreaded environment, using concurrent data structures.
@@ -92,6 +109,21 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
 
     private static final String JOURNAL_REMOVE = "REMOVE";
 
+    private static final String TEMP_FILE_PREFIX = "tmp-";
+
+    /**
+     * Property with the default for the minimum age of a temporary file before it is deleted on startup, as an
+     * ISO-8601 duration.
+     */
+    public static final String DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY
+        = "MCR.OCFL.RemoteTemporaryStorage.Default.StaleTempFileAge";
+
+    /**
+     * Property with the default for the factor that triggers the compaction of the journal on startup.
+     */
+    public static final String DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY
+        = "MCR.OCFL.RemoteTemporaryStorage.Default.CompactOnStartupFactor";
+
     public static final String JOURNAL_CACHE_FILE = "cache.journal";
 
     private final Path root;
@@ -99,6 +131,17 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     private MCROCFLEvictionStrategy evictionStrategy;
 
     private final MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator;
+
+    /**
+     * Minimum age of a temporary file before it is deleted on startup. Younger files may be downloads of another
+     * process using the same directory that are still in progress.
+     */
+    private final Duration staleTempFileAge;
+
+    /**
+     * The journal is compacted on startup if it contains more than this factor times the number of cache entries.
+     */
+    private final int compactOnStartupFactor;
 
     private Map<MCRDigest, FileInfo> cache;
 
@@ -110,15 +153,38 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
 
     /**
      * Constructs a new {@code MCROCFLDefaultRemoteTemporaryStorage} with the specified root path and eviction strategy.
+     * The minimum age of stale temporary files and the factor for the compaction on startup are read from
+     * {@link #DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY} and {@link #DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY}.
      *
      * @param root the root directory for the storage.
      * @param evictionStrategy the strategy to use for evicting items
      */
     public MCROCFLDefaultRemoteTemporaryStorage(Path root, MCROCFLEvictionStrategy evictionStrategy,
         MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator) {
+        this(root, evictionStrategy, digestCalculator,
+            MCRConfiguration2.getOrThrow(DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY, Duration::parse),
+            MCRConfiguration2.getOrThrow(DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY, Integer::parseInt));
+    }
+
+    /**
+     * Constructs a new {@code MCROCFLDefaultRemoteTemporaryStorage}.
+     *
+     * @param root the root directory for the storage.
+     * @param evictionStrategy the strategy to use for evicting items
+     * @param digestCalculator the calculator for the digests of the cached content
+     * @param staleTempFileAge the minimum age of a temporary file before it is deleted on startup. Younger files may
+     *                         be downloads of another process using the same directory that are still in progress
+     * @param compactOnStartupFactor the journal is compacted on startup if it contains more than this factor times
+     *                               the number of cache entries
+     */
+    public MCROCFLDefaultRemoteTemporaryStorage(Path root, MCROCFLEvictionStrategy evictionStrategy,
+        MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator, Duration staleTempFileAge,
+        int compactOnStartupFactor) {
         this.root = root;
         this.evictionStrategy = evictionStrategy;
         this.digestCalculator = digestCalculator;
+        this.staleTempFileAge = Objects.requireNonNull(staleTempFileAge);
+        this.compactOnStartupFactor = compactOnStartupFactor;
         init();
     }
 
@@ -140,7 +206,8 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
 
         // init journal
         try {
-            initJournal();
+            long events = initJournal();
+            compactOnStartup(events);
         } catch (IOException | MCROCFLJournal.JournalEntry.DeserializationException e) {
             LOGGER.error(() -> "Corrupt journal found. Clearing cache and starting fresh.", e);
             try {
@@ -150,6 +217,8 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
                 throw new IllegalStateException("Failed to recover from corrupt journal", ioException);
             }
         }
+
+        deleteStaleTempFiles();
 
         // shutdown handler
         MCRShutdownHandler instance = MCRShutdownHandler.getInstance();
@@ -164,10 +233,64 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
         }
     }
 
-    private void initJournal() throws IOException {
+    /**
+     * Deletes temporary files of interrupted downloads, see {@link #newTempFile()}, and of interrupted journal
+     * compactions, see {@link MCROCFLJournal#getTempFileGlob()}. Only files older than {@link #staleTempFileAge} are
+     * deleted: younger ones may be downloads or compactions of another process in progress.
+     * <p>
+     * Cache files that are not in the cache index, because the process ended between writing the file and appending
+     * to the journal, are kept. Their content matches their digest, and the next write of the same content takes
+     * them over.
+     */
+    private void deleteStaleTempFiles() {
+        Instant threshold = Instant.now().minus(staleTempFileAge);
+        String glob = "{" + TEMP_FILE_PREFIX + "*," + journal.getTempFileGlob() + "}";
+        try (DirectoryStream<Path> tempFiles = Files.newDirectoryStream(root, glob)) {
+            for (Path tempFile : tempFiles) {
+                try {
+                    if (Files.isRegularFile(tempFile, LinkOption.NOFOLLOW_LINKS)
+                        && Files.getLastModifiedTime(tempFile).toInstant().isBefore(threshold)) {
+                        Files.deleteIfExists(tempFile);
+                        LOGGER.info(() -> "Deleted stale temporary file " + tempFile);
+                    }
+                } catch (IOException e) {
+                    LOGGER.warn(() -> "Failed to delete stale temporary file " + tempFile, e);
+                }
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            LOGGER.warn(() -> "Failed to delete stale temporary files in " + root, e);
+        }
+    }
+
+    /**
+     * Opens the journal and replays its events.
+     *
+     * @return the number of replayed events
+     */
+    private long initJournal() throws IOException {
         Path journalFile = root.resolve(JOURNAL_CACHE_FILE);
         this.journal = new MCROCFLJournal<>(journalFile, this::serializeCacheEvent, this::deserializeCacheEvent);
-        this.journal.open(this::applyCacheEvent);
+        AtomicLong events = new AtomicLong();
+        this.journal.open(event -> {
+            events.incrementAndGet();
+            applyCacheEvent(event);
+        });
+        return events.get();
+    }
+
+    /**
+     * Compacts the journal if it contains much more events than cache entries. Right after the replay, the cache
+     * state equals the journal, so compacting loses nothing that is in the journal.
+     */
+    private void compactOnStartup(long events) {
+        if (events <= (long) compactOnStartupFactor * count()) {
+            return;
+        }
+        try {
+            compactJournal();
+        } catch (IOException e) {
+            LOGGER.warn(() -> "Failed to compact the cache journal on startup.", e);
+        }
     }
 
     private String serializeCacheEvent(CacheEvent event) {
@@ -198,9 +321,11 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
         switch (event) {
             case CacheEvent.Add add -> {
                 this.queue.remove(add.digest());
-                this.cache.put(add.digest(), new FileInfo(add.digest(), add.size(), add.originalFileName()));
+                // the journal can contain more than one add event for the same digest
+                FileInfo previous = this.cache.put(add.digest(),
+                    new FileInfo(add.digest(), add.size(), add.originalFileName()));
                 this.queue.offer(add.digest());
-                this.totalAllocation.addAndGet(add.size());
+                this.totalAllocation.addAndGet(previous == null ? add.size() : add.size() - previous.size());
             }
             case CacheEvent.Remove remove -> {
                 this.queue.remove(remove.digest());
@@ -252,8 +377,9 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     @Override
     public boolean exists(MCRDigest digest) {
         synchronizeCache(digest);
-        cacheTouch(digest);
         boolean isInCache = this.cache.containsKey(digest);
+        // only touch cached digests: a miss is often not followed by a cache write (partial read, copy), the digest
+        // would stay in the queue forever
         if (isInCache) {
             cacheTouch(digest);
         }
@@ -301,11 +427,16 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
 
         // cache-miss: new content -> write to cache
         Path target = toCachePath(digest);
-        Files.createDirectories(target.getParent());
-        Files.write(target, bytes, options);
+        Path tempFile = newTempFile();
+        try {
+            Files.write(tempFile, bytes, options);
+            moveToFinalPath(tempFile, target);
+        } finally {
+            Files.deleteIfExists(tempFile);
+        }
 
         // update cache
-        cacheUpdate(digest, target, originalFileName);
+        cacheUpdate(digest, bytes.length, originalFileName);
         rollOver();
         return digest;
     }
@@ -353,13 +484,18 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
 
         //  cache miss -> create
         Path target = toCachePath(digest);
-        Files.createDirectories(target.getParent());
-
-        // actual copy
-        Files.copy(source, target);
+        Path tempFile = newTempFile();
+        long size;
+        try {
+            Files.copy(source, tempFile);
+            size = Files.size(tempFile);
+            moveToFinalPath(tempFile, target);
+        } finally {
+            Files.deleteIfExists(tempFile);
+        }
 
         // update cache
-        cacheUpdate(digest, target, source.getFileName().toString());
+        cacheUpdate(digest, size, source.getFileName().toString());
         rollOver();
         return digest;
     }
@@ -411,8 +547,7 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     @Override
     public CacheEntryWriter newCacheEntry(String originalFileName, FileAttribute<?>... attrs) throws IOException {
         // write to a temporary file because we don't know the final destination yet (depends on the digest)
-        Path tempFile = root.resolve("tmp-" + UUID.randomUUID());
-        Files.createDirectories(tempFile.getParent());
+        Path tempFile = newTempFile();
         Set<StandardOpenOption> createOptions = Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         SeekableByteChannel channel = Files.newByteChannel(tempFile, createOptions, attrs);
 
@@ -431,25 +566,54 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
             }
 
             // move to the final path
-            Path finalPath = toCachePath(digest);
-            Files.createDirectories(finalPath.getParent());
-            Files.move(tempFile, finalPath);
+            long size = Files.size(tempFile);
+            moveToFinalPath(tempFile, toCachePath(digest));
 
             // update cache
-            cacheUpdate(digest, finalPath, originalFileName);
+            cacheUpdate(digest, size, originalFileName);
             rollOver();
             return digest;
         }, () -> Files.deleteIfExists(tempFile));
     }
 
+    /**
+     * Removes the cache entry of the given digest if its file is missing on disk, for example because it was evicted
+     * by another process using the same directory.
+     * <p>
+     * A file on disk without a cache entry is left alone. It is either being written by another thread right now
+     * (moved to its final path, but not yet added to the cache), written by another process or left by a crash. All
+     * of them are complete, because files are only moved to their final path after they were written, and the path
+     * is derived from the digest of the content. The next write of the same content replaces the file.
+     */
     private void synchronizeCache(MCRDigest digest) {
-        Path physicalPath = toCachePath(digest);
-        boolean existsInCache = cache.containsKey(digest);
-        boolean existsOnDisk = Files.exists(physicalPath);
-        if (existsInCache != existsOnDisk) {
-            LOGGER.warn(() -> "Cache state mismatch for digest " + digest + ". Cache: " + existsInCache + ", Disk: "
-                + existsOnDisk);
-            delete(digest);
+        if (cache.containsKey(digest) && !Files.exists(toCachePath(digest))) {
+            LOGGER.warn(() -> "Cached file for digest " + digest + " is missing on disk. Removing it from the cache.");
+            // only remove the entry: deleting the file could delete one that another thread just wrote
+            cacheRemove(digest);
+        }
+    }
+
+    /**
+     * Creates a temporary file in the cache root, on the same file store as the final cache paths. Files of
+     * interrupted downloads are deleted on startup, see {@link #deleteStaleTempFiles()}.
+     */
+    private Path newTempFile() throws IOException {
+        Files.createDirectories(root);
+        return root.resolve(TEMP_FILE_PREFIX + UUID.randomUUID());
+    }
+
+    /**
+     * Moves a completely written temporary file to its final path in one step. Other threads or processes never
+     * see a partially written file. A file that already exists at the final path is replaced: the path is derived
+     * from the digest of the content, so the existing file has the same content. It may exist on disk without
+     * being in the cache index, for example if another process using the same directory wrote it.
+     */
+    private static void moveToFinalPath(Path tempFile, Path finalPath) throws IOException {
+        Files.createDirectories(finalPath.getParent());
+        try {
+            Files.move(tempFile, finalPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException atomicMoveNotSupportedException) {
+            Files.move(tempFile, finalPath, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -471,23 +635,21 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
      * Updates the cache with new file information and logs the event to the journal.
      *
      * @param digest The digest of the content.
-     * @param path The physical path where the content is stored.
+     * @param size The size of the content. It is passed instead of read from the cache file, which may already be
+     *             evicted again by a concurrent write.
      * @param originalFileName The original file name, used for content type detection.
-     * @throws IOException If an I/O error occurs.
      */
-    private void cacheUpdate(MCRDigest digest, Path path, String originalFileName) throws IOException {
+    private void cacheUpdate(MCRDigest digest, long size, String originalFileName) {
+        // concurrent writes of the same content can both reach this point, use the atomic put to count it once
+        FileInfo previous = this.cache.put(digest, new FileInfo(digest, size, originalFileName));
+        this.totalAllocation.addAndGet(previous == null ? size : size - previous.size());
+        cacheTouch(digest);
         try {
-            this.queue.remove(digest);
-            this.queue.offer(digest);
-            FileInfo fileInfo = this.cache.get(digest);
-            boolean newFile = fileInfo == null;
-            long size = Files.size(path);
-            this.totalAllocation.addAndGet(newFile ? size : size - fileInfo.size);
-            this.cache.put(digest, new FileInfo(digest, size, originalFileName));
             journal.append(new CacheEvent.Add(digest, size, originalFileName));
         } catch (IOException ioException) {
-            this.queue.remove(digest);
-            throw ioException;
+            // the entry stays: it is valid and part of the allocation, so it is evicted like any other entry. Only
+            // after a restart it is unknown, then the next write of the same content takes the file over
+            LOGGER.error(() -> "Failed to append the cache entry for " + digest + " to the journal.", ioException);
         }
     }
 
@@ -554,6 +716,12 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
      * the cache recovery process on startup.
      * <p>
      * The snapshot is created from the queue to preserve the LRU order.
+     * <p>
+     * The snapshot only contains the cache entries of this process. Entries another process using the same directory
+     * appended to the journal since this process replayed it are lost: after a restart, their files are not in the
+     * cache index, so they are neither counted nor evicted until the same content is written again. Therefore,
+     * compaction is only done automatically on startup, right after the journal was replayed. Other processes reopen
+     * the replaced journal with their next append.
      *
      * @throws IOException if an I/O error occurs during compaction.
      */
@@ -578,12 +746,14 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
     /**
      * Closes the journal writer, ensuring all buffered entries are flushed to disk.
      * This method is automatically registered with the {@link MCRShutdownHandler}.
+     * <p>
+     * The journal is not compacted here: another process using the same directory, like the web application while a
+     * command line interface ends, may still append to it. See {@link #compactJournal()}.
      *
      * @throws IOException if an I/O error occurs while closing the journal.
      */
     @Override
     public void close() throws IOException {
-        compactJournal();
         if (this.journal != null) {
             this.journal.close();
         }
@@ -604,6 +774,19 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
         @MCRInstance(name = "EvictionStrategy", valueClass = MCROCFLEvictionStrategy.class)
         public MCROCFLEvictionStrategy evictionStrategy;
 
+        /**
+         * The minimum age of a temporary file before it is deleted on startup, as an ISO-8601 duration.
+         */
+        @MCRProperty(name = "StaleTempFileAge", defaultName = DEFAULT_STALE_TEMP_FILE_AGE_PROPERTY)
+        public String staleTempFileAge;
+
+        /**
+         * The journal is compacted on startup if it contains more than this factor times the number of cache
+         * entries.
+         */
+        @MCRProperty(name = "CompactOnStartupFactor", defaultName = DEFAULT_COMPACT_ON_STARTUP_FACTOR_PROPERTY)
+        public String compactOnStartupFactor;
+
         @Override
         public MCROCFLDefaultRemoteTemporaryStorage get() {
             Path root = Path.of(this.path);
@@ -611,7 +794,8 @@ public class MCROCFLDefaultRemoteTemporaryStorage implements MCROCFLRemoteTempor
             MCROCFLDigestCalculator<Path, MCRDigest> digestCalculator =
                 (MCROCFLDigestCalculator<Path, MCRDigest>) MCRConfiguration2
                     .getSingleInstanceOfOrThrow(MCROCFLDigestCalculator.class, "MCR.Content.DigestCalculator");
-            return new MCROCFLDefaultRemoteTemporaryStorage(root, evictionStrategy, digestCalculator);
+            return new MCROCFLDefaultRemoteTemporaryStorage(root, evictionStrategy, digestCalculator,
+                Duration.parse(staleTempFileAge), Integer.parseInt(compactOnStartupFactor));
         }
 
     }
