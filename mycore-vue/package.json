@@ -48,7 +48,7 @@
     "@jsr/mycore__js-common": "^0.0.7",
     "@mycore-org/vue-access-key-manager": "^0.2.2",
     "@mycore-org/vue-components": "^0.1.8",
-    "bootstrap": "^5.3.3",
+    "bootstrap": "^5.3.9",
     "font-awesome": "^4.7.0",
     "prismjs": "^1.30.0",
     "vue": "^3.5.25",
