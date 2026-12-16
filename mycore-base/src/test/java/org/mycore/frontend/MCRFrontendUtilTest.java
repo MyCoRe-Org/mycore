@@ -20,12 +20,18 @@ package org.mycore.frontend;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.Map;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.mycore.common.MCRTestCase;
 import org.mycore.common.MCRTestConfiguration;
 import org.mycore.common.MCRTestProperty;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 @MCRTestConfiguration(properties = {
     @MCRTestProperty(key = "MCR.baseurl", string = MCRFrontendUtilTest.BASE_URL)
@@ -72,5 +78,43 @@ public class MCRFrontendUtilTest extends MCRTestCase {
         assertFalse(MCRFrontendUtil.isSafeRedirect("http://localhost:9090/app/"));
         assertFalse(MCRFrontendUtil.isSafeRedirect("https://localhost:8080/app/"));
         assertFalse(MCRFrontendUtil.isSafeRedirect("http:///evil.com"));
+    }
+
+    @Test
+    public void testSameOriginRequests() {
+        assertTrue(isSameOrigin(Map.of("Sec-Fetch-Site", "same-origin"), false));
+        assertTrue(isSameOrigin(Map.of("Sec-Fetch-Site", "none"), false));
+        assertTrue(isSameOrigin(Map.of("Origin", "http://localhost:8080"), false));
+        assertTrue(isSameOrigin(Map.of("Origin", "HTTP://LOCALHOST:8080"), false));
+        assertTrue(isSameOrigin(Map.of("Referer", BASE_URL + "receive/junit_test_00000001"), false));
+        assertTrue(isSameOrigin(Map.of("Origin", "https://repo.example.org"), false));
+        assertTrue(isSameOrigin(Map.of("Origin", "https://repo.example.org:443"), false));
+        assertTrue(isSameOrigin(Map.of(), true));
+    }
+
+    @Test
+    public void testCrossOriginRequests() {
+        assertFalse(isSameOrigin(Map.of("Sec-Fetch-Site", "cross-site"), true));
+        assertFalse(isSameOrigin(Map.of("Sec-Fetch-Site", "same-site"), true));
+        assertFalse(isSameOrigin(Map.of("Sec-Fetch-Site", "cross-site", "Origin", "http://localhost:8080"), true));
+        assertFalse(isSameOrigin(Map.of("Origin", "https://evil.com"), true));
+        assertFalse(isSameOrigin(Map.of("Origin", "null"), true));
+        assertFalse(isSameOrigin(Map.of("Origin", "http://localhost:9090"), true));
+        assertFalse(isSameOrigin(Map.of("Origin", "http://localhost:8080.evil.com"), true));
+        assertFalse(isSameOrigin(Map.of("Origin", "https://evil.com", "Referer", BASE_URL), true));
+        assertFalse(isSameOrigin(Map.of("Referer", "https://evil.com/?" + BASE_URL), true));
+        assertFalse(isSameOrigin(Map.of("Referer", "not a url"), true));
+        assertFalse(isSameOrigin(Map.of(), false));
+    }
+
+    private static boolean isSameOrigin(Map<String, String> headers, boolean allowWithoutHeaders) {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getScheme()).thenReturn("https");
+        when(request.getServerName()).thenReturn("repo.example.org");
+        when(request.getServerPort()).thenReturn(443);
+        when(request.getContextPath()).thenReturn("/app");
+        when(request.getRemoteAddr()).thenReturn("192.0.2.1");
+        headers.forEach((name, value) -> when(request.getHeader(name)).thenReturn(value));
+        return MCRFrontendUtil.isSameOriginRequest(request, allowWithoutHeaders);
     }
 }

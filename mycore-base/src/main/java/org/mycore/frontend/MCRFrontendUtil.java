@@ -25,6 +25,7 @@ import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 import java.util.Date;
 import java.util.Enumeration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -292,6 +293,55 @@ public class MCRFrontendUtil {
 
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /**
+     * Checks whether a request was sent from a page of this application. The Fetch Metadata header
+     * {@code Sec-Fetch-Site} is used if present, otherwise the origin of the {@code Origin} or {@code Referer} header
+     * is compared with the origin of the base URL.
+     *
+     * @param request the HTTP request
+     * @param allowWithoutHeaders the result if the request contains none of these headers
+     * @return true if the request was sent from a page of this application
+     */
+    public static boolean isSameOriginRequest(HttpServletRequest request, boolean allowWithoutHeaders) {
+        String fetchSite = request.getHeader("Sec-Fetch-Site");
+        if (fetchSite != null) {
+            return "same-origin".equals(fetchSite) || "none".equals(fetchSite);
+        }
+        String origin = request.getHeader("Origin");
+        if (origin != null) {
+            return isOwnOrigin(request, origin);
+        }
+        String referer = request.getHeader("Referer");
+        if (referer != null) {
+            return isOwnOrigin(request, referer);
+        }
+        return allowWithoutHeaders;
+    }
+
+    private static boolean isOwnOrigin(HttpServletRequest request, String url) {
+        String origin = toOrigin(url);
+        return origin != null
+            && (origin.equals(toOrigin(getBaseURL(request))) || origin.equals(toOrigin(getBaseURL())));
+    }
+
+    private static String toOrigin(String url) {
+        try {
+            URI uri = new URI(url);
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return null;
+            }
+            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+            String host = uri.getHost().toLowerCase(Locale.ROOT);
+            int port = uri.getPort();
+            if (port == -1 || "http".equals(scheme) && port == 80 || "https".equals(scheme) && port == 443) {
+                return scheme + "://" + host;
+            }
+            return scheme + "://" + host + ":" + port;
+        } catch (URISyntaxException e) {
+            return null;
         }
     }
 
