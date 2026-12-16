@@ -25,12 +25,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.jdom2.Document;
 import org.jdom2.Element;
 import org.jdom2.JDOMException;
+import org.jdom2.Text;
 import org.jdom2.filter.Filters;
 import org.jdom2.xpath.XPathExpression;
 import org.jdom2.xpath.XPathFactory;
@@ -156,6 +160,33 @@ public class MCRMODSWrapperTest {
 
         relatedItem.removeAttribute(MCRXlink.HREF, MCRConstants.XLINK_NAMESPACE);
         assertEquals(0, wrapper.getLinkedRelatedItems().size(), "There should be no related item!");
+    }
+
+    @Test
+    public void testAddElementKeepsSorterOrder() {
+        List<String> reversed = new ArrayList<>(MCRMODSSorterTest.EXPECTED_ORDER);
+        Collections.reverse(reversed);
+        Element mods = MCRMODSSorterTest.modsElement("mods");
+        mods.addContent(new Text("\n  "));
+        MCRMODSWrapper wrapper = new MCRMODSWrapper();
+        wrapper.setMODS(mods);
+
+        reversed.forEach(wrapper::addElement);
+
+        assertEquals(MCRMODSSorterTest.EXPECTED_ORDER, MCRMODSSorterTest.childNames(mods));
+    }
+
+    @Test
+    public void testAddElementAppendsAfterSameName() {
+        Element mods = MCRMODSSorterTest.modsElement("mods");
+        MCRMODSWrapper wrapper = new MCRMODSWrapper();
+        wrapper.setMODS(mods);
+        wrapper.addElement("titleInfo").setAttribute("id", "1");
+        wrapper.addElement("classification");
+        wrapper.addElement("titleInfo").setAttribute("id", "2");
+
+        assertEquals(List.of("titleInfo", "titleInfo", "classification"), MCRMODSSorterTest.childNames(mods));
+        assertEquals("2", mods.getChildren().get(1).getAttributeValue("id"));
     }
 
 }

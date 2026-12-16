@@ -18,9 +18,6 @@
 
 package org.mycore.mods;
 
-import java.util.Arrays;
-import java.util.List;
-
 import javax.xml.transform.Source;
 import javax.xml.transform.URIResolver;
 
@@ -29,7 +26,7 @@ import org.jdom2.transform.JDOMSource;
 import org.mycore.common.xml.MCRURIResolver;
 
 /**
- * Provides functionality to sort MODS elements to a predefined order.
+ * Provides functionality to sort MODS elements to the order defined by {@link MCRMODSElementOrder}.
  * The MODSSorter can be either used as URIResolver via
  * "sort:[...URI returning MODS...]"
  * or by invoking
@@ -39,15 +36,6 @@ import org.mycore.common.xml.MCRURIResolver;
  */
 public class MCRMODSSorter implements URIResolver {
 
-    private static final String[] ORDER = { "genre", "typeofResource", "titleInfo", "nonSort", "subTitle", "title",
-        "partNumber", "partName", "name", "namePart", "displayForm", "role", "affiliation", "originInfo", "place",
-        "publisher", "dateIssued", "dateCreated", "dateModified", "dateValid", "dateOther", "edition", "issuance",
-        "frequency", "relatedItem", "language", "physicalDescription", "abstract", "note", "subject",
-        "classification", "location", "shelfLocator", "url", "accessCondition", "part", "extension",
-        "recordInfo", };
-
-    private static final List<String> ORDER_LIST = Arrays.asList(ORDER);
-
     @Override
     public Source resolve(String href, String base) {
         String subHref = href.substring(href.indexOf(':') + 1);
@@ -56,23 +44,13 @@ public class MCRMODSSorter implements URIResolver {
         return new JDOMSource(mods);
     }
 
+    /**
+     * Sorts the children of the given element into the order defined by {@link MCRMODSElementOrder}.
+     * The sort is stable: elements with the same name keep their relative order.
+     *
+     * @param mods <code>mods:mods</code> or <code>mods:relatedItem</code> element
+     */
     public static void sort(Element mods) {
-        mods.sortChildren(MCRMODSSorter::compare);
-    }
-
-    private static int compare(Element e1, Element e2) {
-        int pos1 = getPos(e1);
-        int pos2 = getPos(e2);
-
-        if (pos1 == pos2) {
-            return e1.getName().compareTo(e2.getName());
-        } else {
-            return pos1 - pos2;
-        }
-    }
-
-    private static int getPos(Element e) {
-        String name = e.getName();
-        return ORDER_LIST.contains(name) ? ORDER_LIST.indexOf(name) : ORDER_LIST.size();
+        mods.sortChildren(MCRMODSElementOrder.obtainInstance());
     }
 }
