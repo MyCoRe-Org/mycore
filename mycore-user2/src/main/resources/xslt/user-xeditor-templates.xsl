@@ -299,7 +299,7 @@
     </xsl:template>
 
     <xsl:template match="xeduser:template" mode="label">
-        <label for="{@id}" class="col-md-{$label-width} control-label">
+        <label for="{@id}" class="col-md-{$label-width} col-form-label control-label">
             <xed:output i18n="{@i18n}" />
         </label>
     </xsl:template>
