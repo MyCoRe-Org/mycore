@@ -65,10 +65,7 @@
                 </xsl:when>
                 <xsl:otherwise>
                     <div>
-                        <xsl:variable name="rclass">
-                            <xsl:if test="@required = 'true'"> required </xsl:if>
-                        </xsl:variable>
-                        <xsl:attribute name="class">mcr-form-group mb-3 {$xed-validation-marker} row <xsl:value-of select="$rclass"/></xsl:attribute>
+                        <xsl:attribute name="class">mcr-form-group mb-3 {$xed-validation-marker} row </xsl:attribute>
                         <xsl:apply-templates select="." mode="formline" />
                     </div>
                 </xsl:otherwise>
@@ -110,11 +107,13 @@
         <div>
             <xsl:attribute name="class">
                 <xsl:if test="string-length(@i18n) = 0">
-                    <xsl:value-of select="concat('offset-md-',$label-width, ' ')"/>
+                    <xsl:value-of select="concat('offset-md-', $label-width, ' ')"/>
                 </xsl:if>
 
-                <xsl:value-of select="'input-group '"/>
-                <xsl:value-of select="concat('col-md-',$input-width, ' ')"/>
+                <xsl:value-of select="concat('input-group col-md-', $input-width, ' ')"/>
+                <xsl:if test="@required = 'true'">
+                    <xsl:value-of select="'required '"/>
+                </xsl:if>
                 <xsl:value-of select="'{$xed-validation-marker}'"/>
             </xsl:attribute>
 
