@@ -107,20 +107,20 @@
     <!-- MODE=formline -->
 
     <xsl:template match="xeduser:template[contains('textInput|passwordInput|selectInput|checkboxList|radioList|textArea', @name)]" mode="formline">
-        <xsl:if test="string-length(@i18n) &gt; 0">
-            <xsl:apply-templates select="." mode="label" />
-        </xsl:if>
         <div>
             <xsl:attribute name="class">
                 <xsl:if test="string-length(@i18n) = 0">
-                    <xsl:value-of select="concat('offset-md-',$label-width, ' ')" />
+                    <xsl:value-of select="concat('offset-md-',$label-width, ' ')"/>
                 </xsl:if>
-                <xsl:if test="@tooltip">
-                    <xsl:value-of select="'input-group '" />
-                </xsl:if>
-                <xsl:value-of select="concat('col-md-',$input-width, ' ')" />
-                <xsl:value-of select="'{$xed-validation-marker}'" />
+
+                <xsl:value-of select="'input-group '"/>
+                <xsl:value-of select="concat('col-md-',$input-width, ' ')"/>
+                <xsl:value-of select="'{$xed-validation-marker}'"/>
             </xsl:attribute>
+
+            <xsl:if test="string-length(@i18n) &gt; 0">
+                <xsl:apply-templates select="." mode="label" />
+            </xsl:if>
 
             <xsl:apply-templates select="." mode="widget" />
             <xsl:apply-templates select="." mode="inputTooltip" />
@@ -306,11 +306,11 @@
 
     <xsl:template match="xeduser:template" mode="inputTooltip">
         <xsl:if test="@tooltip">
-            <span class="input-group-addon" data-toggle="tooltip">
+            <span class="input-group-text" data-bs-toggle="tooltip">
                 <xsl:attribute name="title">
                     <xsl:value-of select="concat('{i18n:',@tooltip,'}')" />
                 </xsl:attribute>
-                <i class="icon-info-sign"></i>
+                <i class="fas fa-info"/>
             </span>
         </xsl:if>
     </xsl:template>
