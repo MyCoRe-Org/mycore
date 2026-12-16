@@ -145,6 +145,9 @@ webSocketServer.on('connection', webSocket => {
       case 'continueIfOneFails':
         send(webSocket, { type: 'continueIfOneFails', value: Boolean(message.value) });
         break;
+      case 'ping':
+        send(webSocket, { type: 'pong' });
+        break;
       case 'run':
         void runWorkload(webSocket, String(message.command ?? ''));
         break;

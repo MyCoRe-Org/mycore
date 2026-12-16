@@ -18,6 +18,7 @@
 
 package org.mycore.webcli.resources;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
@@ -25,6 +26,7 @@ import java.security.Principal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -33,6 +35,7 @@ import org.mycore.common.MCRSessionMgr;
 import org.mycore.frontend.ws.common.MCRWebsocketDefaultConfigurator;
 import org.mycore.frontend.ws.common.MCRWebsocketJSONDecoder;
 import org.mycore.frontend.ws.endoint.MCRAbstractEndpoint;
+import org.mycore.webcli.container.MCRWebCLICloseCodes;
 import org.mycore.webcli.container.MCRWebCLIContainer;
 
 import com.google.gson.JsonObject;
@@ -61,12 +64,18 @@ public class MCRWebCLIResourceSockets extends MCRAbstractEndpoint {
 
     private static final String SESSION_KEY = "MCRWebCLI";
 
+    private static final String MESSAGE_TYPE = "type";
+
     private MCRWebCLIContainer cliCont;
 
     private static final Logger LOGGER = LogManager.getLogger();
 
     @OnOpen
     public void open(Session session) {
+        if (resolveMCRSession(session).isEmpty()) {
+            closeInvalidSession(session);
+            return;
+        }
         sessionized(session, () -> {
             LOGGER.info("Socket Session ID: {}", session::getId);
             LOGGER.info("MyCore Session ID: {}", MCRSessionMgr::getCurrentSessionID);
@@ -77,6 +86,14 @@ public class MCRWebCLIResourceSockets extends MCRAbstractEndpoint {
 
     @OnMessage
     public void message(Session session, JsonObject request) {
+        if (resolveMCRSession(session).isEmpty()) {
+            closeInvalidSession(session);
+            return;
+        }
+        if (isPing(request)) {
+            sendPong(session);
+            return;
+        }
         sessionized(session, () -> {
             LOGGER.info("Message ThreadID: {}", () -> Thread.currentThread().getName());
             LOGGER.info("MyCore Session ID (message): {}", MCRSessionMgr::getCurrentSessionID);
@@ -94,7 +111,7 @@ public class MCRWebCLIResourceSockets extends MCRAbstractEndpoint {
 
     private void handleMessage(Session session, JsonObject request) {
         LOGGER.info("WebSocket Request: {}", request::toString);
-        String type = request.get("type").getAsString();
+        String type = request.get(MESSAGE_TYPE).getAsString();
         switch (type) {
             case "run" -> {
                 String command = request.get("command").getAsString();
@@ -126,16 +143,49 @@ public class MCRWebCLIResourceSockets extends MCRAbstractEndpoint {
     public void close(Session session) {
         LOGGER.info("Closing socket {}", session::getId);
         if (cliCont != null) {
-            cliCont.webSocketClosed();
+            cliCont.webSocketClosed(session);
         }
     }
 
     @OnError
-    public void error(Throwable t) {
+    public void error(Session session, Throwable t) {
         if (t instanceof SocketTimeoutException) {
-            LOGGER.warn("Socket Session timed out, clossing connection");
+            LOGGER.warn("Socket Session {} timed out, closing connection", session::getId);
+        } else if (t instanceof EOFException) {
+            // client, proxy or network dropped the TCP connection without a WebSocket close frame
+            LOGGER.info("Socket Session {} was closed by the client without close frame", session::getId);
         } else {
-            LOGGER.error("Error in WebSocket Session", t);
+            LOGGER.error(() -> "Error in WebSocket Session " + session.getId(), t);
+        }
+    }
+
+    private static boolean isPing(JsonObject request) {
+        return request.has(MESSAGE_TYPE) && "ping".equals(request.get(MESSAGE_TYPE).getAsString());
+    }
+
+    private void sendPong(Session session) {
+        if (cliCont == null) {
+            return;
+        }
+        JsonObject pong = new JsonObject();
+        pong.addProperty(MESSAGE_TYPE, "pong");
+        ReentrantLock lock = cliCont.getWebsocketLock();
+        lock.lock();
+        try {
+            session.getBasicRemote().sendText(pong.toString());
+        } catch (IOException | IllegalStateException ex) {
+            LOGGER.warn("Cannot send pong to client.", ex);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private static void closeInvalidSession(Session session) {
+        LOGGER.info("MyCoRe session of socket {} is closed or missing, closing socket.", session::getId);
+        try {
+            session.close(new CloseReason(MCRWebCLICloseCodes.SESSION_INVALID, "MyCoRe session invalid"));
+        } catch (IOException ex) {
+            LOGGER.warn(() -> "Cannot close socket " + session.getId() + ".", ex);
         }
     }
 
