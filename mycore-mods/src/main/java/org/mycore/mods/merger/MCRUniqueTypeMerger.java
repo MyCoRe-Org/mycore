@@ -1,6 +1,6 @@
 /*
  * This file is part of ***  M y C o R e  ***
- * See http://www.mycore.de/ for details.
+ * See https://www.mycore.de/ for details.
  *
  * MyCoRe is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,17 +18,48 @@
 
 package org.mycore.mods.merger;
 
+import java.util.List;
+import java.util.Map;
+
+import org.mycore.common.config.MCRConfiguration2;
+import org.mycore.common.config.annotation.MCRProperty;
+
 /**
  * Merges MODS elements that must occur only once per type.
- * So if they have the same name and the same type attribute value,
+ * So if they have the same name and the same values of the key attributes,
  * they are regarded to represent the same information.
+ * <p>
+ * The key attributes are configured by the optional list property <code>KeyAttributes</code>,
+ * the default is <code>type</code>. A missing attribute counts as an empty value, unless another value
+ * is configured by the optional property <code>KeyAttributeDefaults.[attribute]</code>:
+ * <pre>
+ * MCR.MODS.Merger.originInfo=org.mycore.mods.merger.MCRUniqueTypeMerger
+ * MCR.MODS.Merger.originInfo.KeyAttributes=eventType
+ * MCR.MODS.Merger.originInfo.KeyAttributeDefaults.eventType=publication
+ * </pre>
  *
  * @author Frank Lützenkirchen
  */
 public class MCRUniqueTypeMerger extends MCRMerger {
 
-    private String getType() {
-        return this.element.getAttributeValue("type", "");
+    private List<String> keyAttributes = List.of("type");
+
+    private Map<String, String> keyAttributeDefaults = Map.of();
+
+    @MCRProperty(name = "KeyAttributes", required = false)
+    public void setKeyAttributes(String keyAttributes) {
+        this.keyAttributes = MCRConfiguration2.splitValue(keyAttributes).toList();
+    }
+
+    @MCRProperty(name = "KeyAttributeDefaults.*", required = false)
+    public void setKeyAttributeDefaults(Map<String, String> keyAttributeDefaults) {
+        this.keyAttributeDefaults = Map.copyOf(keyAttributeDefaults);
+    }
+
+    private List<String> getKey() {
+        return keyAttributes.stream()
+            .map(attribute -> element.getAttributeValue(attribute, keyAttributeDefaults.getOrDefault(attribute, "")))
+            .toList();
     }
 
     @Override
@@ -36,6 +67,6 @@ public class MCRUniqueTypeMerger extends MCRMerger {
         if (!sameElementName(other)) {
             return false;
         }
-        return other instanceof MCRUniqueTypeMerger typeMerger && this.getType().equals(typeMerger.getType());
+        return other instanceof MCRUniqueTypeMerger typeMerger && this.getKey().equals(typeMerger.getKey());
     }
 }
