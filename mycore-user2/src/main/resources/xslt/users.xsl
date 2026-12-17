@@ -112,7 +112,7 @@
             <br/>
             <div class="alert alert-warning">
               <xsl:value-of
-                      select="mcri18n:translate-with-params('component.user2.admin.search.error.tooManyUsers', concat(@num,';',@max))"/>
+                      select="mcri18n:translate-with-params('component.user2.admin.search.error.tooManyUsers', (@num, @max))"/>
             </div>
           </xsl:when>
         </xsl:choose>
