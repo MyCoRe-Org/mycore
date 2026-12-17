@@ -172,16 +172,23 @@
     }
   },
   {
-    "add-field": {
-      "name": "mods.dateIssued.host",
+    "add-dynamic-field": {
+      "name": "mods.dateIssued.*",
       "type": "string",
       "stored": true,
-      "multiValued": false
+      "multiValued": true
+    }
+  },
+  {
+    "add-field": {
+      "name": "mods.relatedItem",
+      "type": "string",
+      "multiValued": true
     }
   },
   {
     "add-dynamic-field": {
-      "name": "mods.relatedItem*",
+      "name": "mods.relatedItem.*",
       "type": "string",
       "multiValued": true
     }
@@ -284,8 +291,8 @@
     }
   },
   {
-    "add-field": {
-      "name": "mods.identifier.host",
+    "add-dynamic-field": {
+      "name": "mods.identifier.*",
       "type": "string",
       "multiValued": true
     }
@@ -411,8 +418,8 @@
     }
   },
   {
-    "add-field": {
-      "name": "mods.title.host",
+    "add-dynamic-field": {
+      "name": "mods.title.*",
       "type": "text_general",
       "multiValued": true
     }
@@ -439,6 +446,13 @@
     "add-field": {
       "name": "mods.yearIssued",
       "type": "pint"
+    }
+  },
+  {
+    "add-dynamic-field": {
+      "name": "mods.yearIssued.*",
+      "type": "pint",
+      "multiValued": true
     }
   },
   {

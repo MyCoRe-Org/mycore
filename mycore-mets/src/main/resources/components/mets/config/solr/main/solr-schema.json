@@ -153,5 +153,12 @@
       "type": "alto_word_coordinates",
       "multiValued": true
     }
+  },
+  {
+    "add-field": {
+      "name": "mets_label",
+      "type": "text_general",
+      "multiValued": true,
+    }
   }
 ]
