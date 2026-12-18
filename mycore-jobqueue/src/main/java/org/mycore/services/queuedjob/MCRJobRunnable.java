@@ -179,6 +179,14 @@ public class MCRJobRunnable extends MCRAbstractProcessable implements Runnable {
             LOGGER.error(() -> "Could not set exception for job " + job.getId(), e);
         }
 
+        setError(executionException);
+
+        if (executionException instanceof MCRJobRetryLaterException) {
+            LOGGER.warn(() -> "Job " + job.getId() + " will be retried later: " + executionException.getMessage());
+            localJob.setStatus(MCRJobStatus.ERROR);
+            return;
+        }
+
         Integer tries = localJob.getTries();
         if (tries == null) {
             tries = 0; // tries can be null, otherwise old database entries will fail or can not be migrated
@@ -191,6 +199,5 @@ public class MCRJobRunnable extends MCRAbstractProcessable implements Runnable {
         } else {
             localJob.setStatus(MCRJobStatus.ERROR);
         }
-        setError(executionException);
     }
 }

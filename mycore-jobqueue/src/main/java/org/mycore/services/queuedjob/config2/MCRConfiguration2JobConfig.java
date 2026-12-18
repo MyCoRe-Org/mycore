@@ -46,6 +46,14 @@ public class MCRConfiguration2JobConfig implements MCRJobConfig {
 
     private static final String CONFIG_RETRY_DELAY_MULTIPLIER = "RetryDelayMultiplier";
 
+    private static final String CONFIG_RATE_LIMIT_MAX_JOBS = "RateLimit.MaxJobs";
+
+    private static final String CONFIG_RATE_LIMIT_PERIOD = "RateLimit.Period";
+
+    private static final String CONFIG_RATE_LIMIT_PAUSE = "RateLimit.Pause";
+
+    private static final String CONFIG_RATE_LIMIT_MAX_PAUSE = "RateLimit.MaxPause";
+
     private static final String CONFIG_ACTIVATED = "activated";
 
     private static final String CONFIG_PREFIX = "MCR.QueuedJob.";
@@ -80,6 +88,58 @@ public class MCRConfiguration2JobConfig implements MCRJobConfig {
     @Override
     public Optional<Integer> retryDelayMultiplier(Class<? extends MCRJobAction> action) {
         return MCRConfiguration2.getInt(getActionConfigPrefix(action) + CONFIG_RETRY_DELAY_MULTIPLIER);
+    }
+
+    @Override
+    public Optional<Integer> rateLimitMaxJobs(Class<? extends MCRJobAction> action) {
+        return MCRConfiguration2.getInt(getActionConfigPrefix(action) + CONFIG_RATE_LIMIT_MAX_JOBS);
+    }
+
+    @Override
+    public Optional<Integer> rateLimitMaxJobs() {
+        return MCRConfiguration2.getInt(CONFIG_PREFIX + CONFIG_RATE_LIMIT_MAX_JOBS);
+    }
+
+    @Override
+    public Optional<Duration> rateLimitPeriod(Class<? extends MCRJobAction> action) {
+        return MCRConfiguration2.getInt(getActionConfigPrefix(action) + CONFIG_RATE_LIMIT_PERIOD)
+            .map(Duration::ofSeconds);
+    }
+
+    @Override
+    public Duration rateLimitPeriod() {
+        String property = CONFIG_PREFIX + CONFIG_RATE_LIMIT_PERIOD;
+        return MCRConfiguration2.getInt(property)
+            .map(Duration::ofSeconds)
+            .orElseThrow(() -> MCRConfiguration2.createConfigurationException(property));
+    }
+
+    @Override
+    public Optional<Duration> rateLimitPause(Class<? extends MCRJobAction> action) {
+        return MCRConfiguration2.getInt(getActionConfigPrefix(action) + CONFIG_RATE_LIMIT_PAUSE)
+            .map(Duration::ofSeconds);
+    }
+
+    @Override
+    public Duration rateLimitPause() {
+        String property = CONFIG_PREFIX + CONFIG_RATE_LIMIT_PAUSE;
+        return MCRConfiguration2.getInt(property)
+            .map(Duration::ofSeconds)
+            .orElseThrow(() -> MCRConfiguration2.createConfigurationException(property));
+    }
+
+    @Override
+    public Optional<Duration> rateLimitMaxPause(Class<? extends MCRJobAction> action) {
+        return MCRConfiguration2.getInt(getActionConfigPrefix(action) + CONFIG_RATE_LIMIT_MAX_PAUSE)
+            .map(Duration::ofSeconds);
+    }
+
+    @Override
+    public Duration rateLimitMaxPause() {
+        String property = CONFIG_PREFIX + CONFIG_RATE_LIMIT_MAX_PAUSE;
+        return MCRConfiguration2.getInt(property)
+            .map(Duration::ofSeconds)
+            .orElseThrow(() -> MCRConfiguration2.createConfigurationException(property));
     }
 
     @Override

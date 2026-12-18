@@ -20,6 +20,7 @@ package org.mycore.services.queuedjob;
 
 import java.lang.reflect.Constructor;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -27,7 +28,9 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -58,6 +61,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private static final long ONE_MINUTE_IN_MS = TimeUnit.MINUTES.toMillis(1);
 
+    private static final long ONE_MINUTE_IN_NANOS = TimeUnit.MINUTES.toNanos(1);
+
     private static final Logger LOGGER = LogManager.getLogger();
 
     private final MCRJobQueue jobQueue;
@@ -84,6 +89,14 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private final MCRJobConfig config;
 
+    private final Duration minJobInterval;
+
+    private final Duration rateLimitPause;
+
+    private final Duration rateLimitMaxPause;
+
+    private final AtomicLong nextJobStart = new AtomicLong(System.nanoTime());
+
     MCRJobThreadStarter(Class<? extends MCRJobAction> action, MCRJobConfig config, MCRJobQueue jobQueue) {
         this.config = config;
         MCRShutdownHandler.getInstance().addCloseable(this);
@@ -93,13 +106,19 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         this.jobQueue = jobQueue;
 
         // listen for new jobs
-        listener = new ListenerNotifier();
+        listener = new ListenerNotifier(this::pause);
         jobQueue.addListener(listener);
 
         maxJobThreadCount = config.maxJobThreadCount(action).orElseGet(config::maxJobThreadCount);
         Integer maxTryCount = config.maxTryCount(action).orElseGet(config::maxTryCount);
         Boolean activated = config.activated(action).orElseGet(config::activated);
         Duration timeTillReset = config.timeTillReset(action).orElseGet(config::timeTillReset);
+        minJobInterval = config.rateLimitMaxJobs(action).or(config::rateLimitMaxJobs)
+            .filter(maxJobs -> maxJobs > 0)
+            .map(maxJobs -> config.rateLimitPeriod(action).orElseGet(config::rateLimitPeriod).dividedBy(maxJobs))
+            .orElse(Duration.ZERO);
+        rateLimitPause = config.rateLimitPause(action).orElseGet(config::rateLimitPause);
+        rateLimitMaxPause = config.rateLimitMaxPause(action).orElseGet(config::rateLimitMaxPause);
 
         jobExecutor = new ActiveCountingThreadPoolExecutor(maxJobThreadCount, workQueue,
             new JobThreadFactory(getSimpleActionName()), activeThreads, listener);
@@ -109,6 +128,9 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         processableCollection.setProperty("maxTryCount", maxTryCount);
         processableCollection.setProperty("maxJobThreadCount", maxJobThreadCount);
         processableCollection.setProperty("timeTillReset", timeTillReset.toString());
+        processableCollection.setProperty("minJobInterval", minJobInterval.toString());
+        processableCollection.setProperty("rateLimitPause", rateLimitPause.toString());
+        processableCollection.setProperty("rateLimitMaxPause", rateLimitMaxPause.toString());
         MCRProcessableManager.getInstance().getRegistry().register(processableCollection);
     }
 
@@ -139,12 +161,16 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         LOGGER.info("JobManager for {} with {} thread(s) is started", action::getName, this::getMaxJobThreadCount);
         while (running) {
             try {
-                while (hasFreeJobThreads()) {
+                while (awaitRateLimit() && hasFreeJobThreads()) {
                     if (!scheduleNextJob()) {
                         break;
                     }
+                    nextJobStart.accumulateAndGet(System.nanoTime() + minJobInterval.toNanos(),
+                        MCRJobThreadStarter::later);
                 }
-                listener.awaitSignal(ONE_MINUTE_IN_MS);
+                if (running) {
+                    listener.awaitSignal(ONE_MINUTE_IN_NANOS);
+                }
             } catch (PersistenceException e) {
                 LOGGER.warn("We have an database error, sleep and run later.", e);
                 try {
@@ -160,6 +186,46 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
         LOGGER.info("{} thread finished", this::getName);
         MCRSessionMgr.releaseCurrentSession();
+    }
+
+    /**
+     * Waits until the next job may be started according to the configured rate limit.
+     * @return true if the job manager is still running
+     */
+    private boolean awaitRateLimit() throws InterruptedException {
+        long remaining = nextJobStart.get() - System.nanoTime();
+        while (running && remaining > 0) {
+            listener.awaitSignal(remaining);
+            remaining = nextJobStart.get() - System.nanoTime();
+        }
+        return running;
+    }
+
+    /**
+     * Delays the next job start after a job failed with {@link MCRJobRetryLaterException}, for the configured pause
+     * or the time the remote service asked to wait, whichever is longer. The time the remote service asked to wait is
+     * limited to the configured maximum pause.
+     * @param exception the exception the job failed with
+     */
+    private void pause(MCRJobRetryLaterException exception) {
+        if (!rateLimitPause.isPositive()) {
+            return;
+        }
+        Duration pause = exception.getRetryAfter()
+            .map(retryAfter -> retryAfter.compareTo(rateLimitMaxPause) > 0 ? rateLimitMaxPause : retryAfter)
+            .filter(retryAfter -> retryAfter.compareTo(rateLimitPause) > 0)
+            .orElse(rateLimitPause);
+        long pauseEnd = System.nanoTime() + pause.toNanos();
+        if (nextJobStart.accumulateAndGet(pauseEnd, MCRJobThreadStarter::later) == pauseEnd) {
+            Instant pausedUntil = Instant.now().plus(pause);
+            processableCollection.setProperty("pausedUntil", pausedUntil.toString());
+            LOGGER.warn("No job of {} is started until {}: {}", action::getName, () -> pausedUntil,
+                exception::getMessage);
+        }
+    }
+
+    private static long later(long nanoTime, long otherNanoTime) {
+        return otherNanoTime - nanoTime > 0 ? otherNanoTime : nanoTime;
     }
 
     /**
@@ -198,7 +264,13 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             }
             if (job != null && action != null && action.isActivated() && !jobExecutor.isShutdown()) {
                 LOGGER.info("Creating:{}", job);
-                processableExecutor.submit(new MCRJobRunnable(job, config, List.of(listener), action));
+                activeThreads.incrementAndGet();
+                try {
+                    processableExecutor.submit(new MCRJobRunnable(job, config, List.of(listener), action));
+                } catch (RuntimeException e) {
+                    activeThreads.decrementAndGet();
+                    throw e;
+                }
                 return true;
             }
         } finally {
@@ -304,7 +376,13 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
      */
     private static final class ListenerNotifier implements MCRJobQueueEventListener, MCRJobStatusListener {
 
+        private final Consumer<MCRJobRetryLaterException> retryLaterHandler;
+
         private boolean signalled;
+
+        ListenerNotifier(Consumer<MCRJobRetryLaterException> retryLaterHandler) {
+            this.retryLaterHandler = retryLaterHandler;
+        }
 
         /**
          * Wakes up the job manager. A signal that arrives while the manager is scheduling instead of waiting is
@@ -315,12 +393,12 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             notifyAll();
         }
 
-        synchronized void awaitSignal(long timeoutMillis) throws InterruptedException {
-            long deadline = System.currentTimeMillis() + timeoutMillis;
-            long remaining = timeoutMillis;
+        synchronized void awaitSignal(long timeoutNanos) throws InterruptedException {
+            long deadline = System.nanoTime() + timeoutNanos;
+            long remaining = timeoutNanos;
             while (!signalled && remaining > 0) {
-                wait(remaining);
-                remaining = deadline - System.currentTimeMillis();
+                TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                remaining = deadline - System.nanoTime();
             }
             signalled = false;
         }
@@ -333,6 +411,9 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
         @Override
         public void onError(MCRJob job, Exception e) {
+            if (e instanceof MCRJobRetryLaterException retryLaterException) {
+                retryLaterHandler.accept(retryLaterException);
+            }
             signal();
         }
 
@@ -367,7 +448,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
     }
 
     /**
-     * A {@link ThreadPoolExecutor} that counts the number of active threads. (without iterating over the thread pool)
+     * A {@link ThreadPoolExecutor} that decrements the number of active threads when a job is done. The number is
+     * incremented before a job is submitted, so the manager never submits more jobs than there are threads.
      */
     private static final class ActiveCountingThreadPoolExecutor extends ThreadPoolExecutor {
 
@@ -390,14 +472,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             super.afterExecute(r, t);
             activeThreads.decrementAndGet();
             // the listeners were notified while this job still occupied its thread, so notify again now that the
-            // thread is actually free, otherwise the manager only notices it after ONE_MINUTE_IN_MS
+            // thread is actually free, otherwise the manager only notices it after ONE_MINUTE_IN_NANOS
             jobThreadFreed.signal();
-        }
-
-        @Override
-        protected void beforeExecute(Thread t, Runnable r) {
-            super.beforeExecute(t, r);
-            activeThreads.incrementAndGet();
         }
 
     }

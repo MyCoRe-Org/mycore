@@ -32,12 +32,14 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.HttpStatus;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jdom2.Document;
 import org.jdom2.output.Format;
 import org.jdom2.output.XMLOutputter;
 import org.mycore.pi.exceptions.MCRDatacenterException;
+import org.mycore.pi.exceptions.MCRDatacenterRateLimitException;
 import org.mycore.pi.exceptions.MCRPersistentIdentifierException;
 import org.mycore.pi.util.MCRResultOrException;
 import org.mycore.services.http.MCRHttpUtils;
@@ -137,9 +139,11 @@ public class MCRCrossrefClient {
                             }
                         }
                         yield MCRResultOrException.ofResult(null); // everything OK!
-                    case 503:
-                        LOGGER.error("Seems like the quota of 10000 Entries is exceeded!");
-                        yield MCRResultOrException.ofResult(null);
+                    case HttpStatus.SC_TOO_MANY_REQUESTS:
+                        yield MCRResultOrException.ofException(new MCRDatacenterRateLimitException(
+                            String.format(Locale.ROOT, "Rate limit of Crossref exceeded: (%d)%s",
+                                statusCode, response.getReasonPhrase()),
+                            org.mycore.pi.util.MCRHttpUtils.getRetryAfter(response).orElse(null)));
                     default:
                         if (entity != null) {
                             try (InputStream inputStream = entity.getContent()) {

@@ -103,6 +103,65 @@ public interface MCRJobConfig {
     Integer retryDelayMultiplier();
 
     /**
+     * The maximum count of jobs of the given action that are started within {@link #rateLimitPeriod(Class)}. The job
+     * starts are spread evenly over the period. If empty, the start of jobs is not limited.
+     * @param action the action
+     * @return the optional count
+     */
+    Optional<Integer> rateLimitMaxJobs(Class<? extends MCRJobAction> action);
+
+    /**
+     * The maximum count of jobs of every action that are started within {@link #rateLimitPeriod()}.
+     * @return the optional count
+     * @see #rateLimitMaxJobs(Class)
+     */
+    Optional<Integer> rateLimitMaxJobs();
+
+    /**
+     * The period for {@link #rateLimitMaxJobs(Class)} of the given action.
+     * @param action the action
+     * @return the optional period as duration
+     */
+    Optional<Duration> rateLimitPeriod(Class<? extends MCRJobAction> action);
+
+    /**
+     * The period for {@link #rateLimitMaxJobs()} of all actions.
+     * @return the period as duration
+     */
+    Duration rateLimitPeriod();
+
+    /**
+     * The time no job of the given action is started after a job failed with {@link MCRJobRetryLaterException}. The
+     * pause applies to all jobs of the action, even if they call different services.
+     * @param action the action
+     * @return the optional pause as duration
+     */
+    Optional<Duration> rateLimitPause(Class<? extends MCRJobAction> action);
+
+    /**
+     * The time no job of an action is started after a job of that action failed with
+     * {@link MCRJobRetryLaterException}. A pause of zero disables the pause.
+     * @return the pause as duration
+     * @see #rateLimitPause(Class)
+     */
+    Duration rateLimitPause();
+
+    /**
+     * The upper limit for the time a remote service may ask to wait ({@link MCRJobRetryLaterException#getRetryAfter()})
+     * before the next job of the given action is started.
+     * @param action the action
+     * @return the optional maximum pause as duration
+     */
+    Optional<Duration> rateLimitMaxPause(Class<? extends MCRJobAction> action);
+
+    /**
+     * The upper limit for the time a remote service may ask to wait before the next job of an action is started.
+     * @return the maximum pause as duration
+     * @see #rateLimitMaxPause(Class)
+     */
+    Duration rateLimitMaxPause();
+
+    /**
      * Returns the list of {@link MCRJobStatusListener} for the given action.
      * @param action the action
      * @return the list of listeners
