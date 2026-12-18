@@ -25,12 +25,13 @@ import java.util.Map;
 /**
  * Request body for updating an existing user.
  *
- * <p>All fields are required and will completely replace the existing user data.
+ * <p>All fields are required and will completely replace the existing user data, except for the password and the
+ * password hint, which are kept if they are {@code null}.
  *
  * @param name          the real name of the user
  * @param email         the email address of the user
- * @param password      the password of the user
- * @param passwordHint  a hint for the user in case the password is forgotten, or {@code null}
+ * @param password      the password of the user, or {@code null} to keep the current one
+ * @param passwordHint  a hint for the user in case the password is forgotten, or {@code null} to keep the current one
  * @param locked        whether the user should be locked
  * @param validUntil    the date until the user is valid, or {@code null} if unlimited
  * @param attributes    the user attributes, or {@code null}
