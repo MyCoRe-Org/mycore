@@ -57,7 +57,10 @@ import org.mycore.test.MyCoReTest;
     @MCRTestProperty(key = "MCR.QueuedJob.PausingJobAction.JobThreads", string = "1"),
     @MCRTestProperty(key = "MCR.QueuedJob.PausingJobAction.RateLimit.Pause", string = "2"),
     @MCRTestProperty(key = "MCR.QueuedJob.RetryAfterJobAction.JobThreads", string = "1"),
-    @MCRTestProperty(key = "MCR.QueuedJob.RetryAfterJobAction.RateLimit.Pause", string = "1")
+    @MCRTestProperty(key = "MCR.QueuedJob.RetryAfterJobAction.RateLimit.Pause", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.LongRetryAfterJobAction.JobThreads", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.LongRetryAfterJobAction.RateLimit.Pause", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.LongRetryAfterJobAction.RateLimit.MaxPause", string = "2")
 })
 public class MCRJobThreadStarterRateLimitTest {
 
@@ -112,7 +115,13 @@ public class MCRJobThreadStarterRateLimitTest {
         assertPauseAfterRetryLater(RetryAfterJobAction.class, 3000);
     }
 
-    private static void assertPauseAfterRetryLater(Class<? extends MCRJobAction> action, long pauseMs)
+    @Test
+    public void testRetryAfterIsLimitedToMaxPause() throws InterruptedException {
+        long interval = assertPauseAfterRetryLater(LongRetryAfterJobAction.class, 2000);
+        assertTrue(interval < 10_000, "The pause should be limited to 2 s, but was " + interval + " ms");
+    }
+
+    private static long assertPauseAfterRetryLater(Class<? extends MCRJobAction> action, long pauseMs)
         throws InterruptedException {
         MCRConfiguration2JobConfig config = new MCRConfiguration2JobConfig();
         MCRJobDAOJPAImpl dao = new MCRJobDAOJPAImpl();
@@ -137,6 +146,7 @@ public class MCRJobThreadStarterRateLimitTest {
         long interval = finishedJob.getStart().getTime() - failedJob.getStart().getTime();
         assertTrue(interval >= pauseMs,
             "The next job should be started at least " + pauseMs + " ms later, but was " + interval + " ms");
+        return interval;
     }
 
     private static void assertJobStartsAreSpread(Class<? extends MCRJobAction> action, int jobCount,
@@ -242,6 +252,23 @@ public class MCRJobThreadStarterRateLimitTest {
             super.execute();
             if (!FAILED.getAndSet(true)) {
                 throw new MCRJobRetryLaterException("Rate limit exceeded", null, Duration.ofSeconds(3));
+            }
+        }
+    }
+
+    public static class LongRetryAfterJobAction extends MCRTestJobActionBase {
+
+        private static final AtomicBoolean FAILED = new AtomicBoolean();
+
+        public LongRetryAfterJobAction(MCRJob job) {
+            super(job);
+        }
+
+        @Override
+        public void execute() throws ExecutionException {
+            super.execute();
+            if (!FAILED.getAndSet(true)) {
+                throw new MCRJobRetryLaterException("Rate limit exceeded", null, Duration.ofHours(1));
             }
         }
     }

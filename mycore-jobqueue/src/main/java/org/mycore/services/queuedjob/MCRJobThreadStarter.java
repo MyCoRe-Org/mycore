@@ -93,6 +93,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private final Duration rateLimitPause;
 
+    private final Duration rateLimitMaxPause;
+
     private final AtomicLong nextJobStart = new AtomicLong(System.nanoTime());
 
     MCRJobThreadStarter(Class<? extends MCRJobAction> action, MCRJobConfig config, MCRJobQueue jobQueue) {
@@ -116,6 +118,7 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             .map(maxJobs -> config.rateLimitPeriod(action).orElseGet(config::rateLimitPeriod).dividedBy(maxJobs))
             .orElse(Duration.ZERO);
         rateLimitPause = config.rateLimitPause(action).orElseGet(config::rateLimitPause);
+        rateLimitMaxPause = config.rateLimitMaxPause(action).orElseGet(config::rateLimitMaxPause);
 
         jobExecutor = new ActiveCountingThreadPoolExecutor(maxJobThreadCount, workQueue,
             new JobThreadFactory(getSimpleActionName()), activeThreads, listener);
@@ -127,6 +130,7 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         processableCollection.setProperty("timeTillReset", timeTillReset.toString());
         processableCollection.setProperty("minJobInterval", minJobInterval.toString());
         processableCollection.setProperty("rateLimitPause", rateLimitPause.toString());
+        processableCollection.setProperty("rateLimitMaxPause", rateLimitMaxPause.toString());
         MCRProcessableManager.getInstance().getRegistry().register(processableCollection);
     }
 
@@ -199,7 +203,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     /**
      * Delays the next job start after a job failed with {@link MCRJobRetryLaterException}, for the configured pause
-     * or the time the remote service asked to wait, whichever is longer.
+     * or the time the remote service asked to wait, whichever is longer. The time the remote service asked to wait is
+     * limited to the configured maximum pause.
      * @param exception the exception the job failed with
      */
     private void pause(MCRJobRetryLaterException exception) {
@@ -207,6 +212,7 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             return;
         }
         Duration pause = exception.getRetryAfter()
+            .map(retryAfter -> retryAfter.compareTo(rateLimitMaxPause) > 0 ? rateLimitMaxPause : retryAfter)
             .filter(retryAfter -> retryAfter.compareTo(rateLimitPause) > 0)
             .orElse(rateLimitPause);
         long pauseEnd = System.nanoTime() + pause.toNanos();
