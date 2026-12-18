@@ -50,6 +50,8 @@ public class MCRConfiguration2JobConfig implements MCRJobConfig {
 
     private static final String CONFIG_RATE_LIMIT_PERIOD = "RateLimit.Period";
 
+    private static final String CONFIG_RATE_LIMIT_PAUSE = "RateLimit.Pause";
+
     private static final String CONFIG_ACTIVATED = "activated";
 
     private static final String CONFIG_PREFIX = "MCR.QueuedJob.";
@@ -105,6 +107,20 @@ public class MCRConfiguration2JobConfig implements MCRJobConfig {
     @Override
     public Duration rateLimitPeriod() {
         String property = CONFIG_PREFIX + CONFIG_RATE_LIMIT_PERIOD;
+        return MCRConfiguration2.getInt(property)
+            .map(Duration::ofSeconds)
+            .orElseThrow(() -> MCRConfiguration2.createConfigurationException(property));
+    }
+
+    @Override
+    public Optional<Duration> rateLimitPause(Class<? extends MCRJobAction> action) {
+        return MCRConfiguration2.getInt(getActionConfigPrefix(action) + CONFIG_RATE_LIMIT_PAUSE)
+            .map(Duration::ofSeconds);
+    }
+
+    @Override
+    public Duration rateLimitPause() {
+        String property = CONFIG_PREFIX + CONFIG_RATE_LIMIT_PAUSE;
         return MCRConfiguration2.getInt(property)
             .map(Duration::ofSeconds)
             .orElseThrow(() -> MCRConfiguration2.createConfigurationException(property));

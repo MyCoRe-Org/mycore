@@ -140,7 +140,8 @@ public class MCRDataciteClient {
         Header retryAfter = response.getFirstHeader(HttpHeaders.RETRY_AFTER);
         return new MCRDatacenterRateLimitException("Rate limit of datacenter exceeded: " + response.getCode()
             + MESSAGE_SEPARATOR + response.getReasonPhrase()
-            + (retryAfter == null ? "" : MESSAGE_SEPARATOR + "Retry-After: " + retryAfter.getValue()));
+            + (retryAfter == null ? "" : MESSAGE_SEPARATOR + "Retry-After: " + retryAfter.getValue()),
+            org.mycore.pi.util.MCRHttpUtils.getRetryAfter(response).orElse(null));
     }
 
     public List<Map.Entry<String, URI>> getMediaList(final MCRDigitalObjectIdentifier doi)

@@ -131,6 +131,21 @@ public interface MCRJobConfig {
     Duration rateLimitPeriod();
 
     /**
+     * The time no job of the given action is started after a job failed with {@link MCRJobRetryLaterException}.
+     * @param action the action
+     * @return the optional pause as duration
+     */
+    Optional<Duration> rateLimitPause(Class<? extends MCRJobAction> action);
+
+    /**
+     * The time no job of an action is started after a job of that action failed with
+     * {@link MCRJobRetryLaterException}. A pause of zero disables the pause.
+     * @return the pause as duration
+     * @see #rateLimitPause(Class)
+     */
+    Duration rateLimitPause();
+
+    /**
      * Returns the list of {@link MCRJobStatusListener} for the given action.
      * @param action the action
      * @return the list of listeners
