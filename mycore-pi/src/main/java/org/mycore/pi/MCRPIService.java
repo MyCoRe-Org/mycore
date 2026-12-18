@@ -90,6 +90,8 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
     protected static final String METADATA_SERVICE_PROPERTY_KEY = "MetadataService";
 
     protected static final String TRANSLATE_PREFIX = "component.pi.register.error.";
+
+    @SuppressWarnings("unused")
     private static final ExecutorService REGISTER_POOL;
     // generated identifier is already present in database
     private static final int ERR_CODE_0_1 = 0x0001;
@@ -342,24 +344,24 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
         // There are many querys that require the current database state.
         // So we start a new transaction within the synchronized block
         final MCRFixedUserCallable<T> createPICallable = new MCRFixedUserCallable<>(() -> {
-                this.validateRegistration(obj, additional, updateObject);
-                final T identifier = getNewIdentifier(obj, additional);
-                MCRPIServiceDates dates = this.registerIdentifier(obj, additional, identifier);
-                this.getMetadataService().insertIdentifier(identifier, obj, additional);
+            this.validateRegistration(obj, additional, updateObject);
+            final T identifier = getNewIdentifier(obj, additional);
+            MCRPIServiceDates dates = this.registerIdentifier(obj, additional, identifier);
+            this.getMetadataService().insertIdentifier(identifier, obj, additional);
 
-                MCRPI databaseEntry = insertIdentifierToDatabase(obj, additional, identifier, dates);
+            MCRPI databaseEntry = insertIdentifierToDatabase(obj, additional, identifier, dates);
 
-                addFlagToObject(obj, databaseEntry);
+            addFlagToObject(obj, databaseEntry);
 
-                if (updateObject) {
-                    if (obj instanceof MCRObject object) {
-                        MCRMetadataManager.update(object);
-                    } else if (obj instanceof MCRDerivate derivate) {
-                        MCRMetadataManager.update(derivate);
-                    }
+            if (updateObject) {
+                if (obj instanceof MCRObject object) {
+                    MCRMetadataManager.update(object);
+                } else if (obj instanceof MCRDerivate derivate) {
+                    MCRMetadataManager.update(derivate);
                 }
+            }
 
-                return identifier;
+            return identifier;
         }, MCRSessionMgr.getCurrentSession().getUserInformation());
 
         /*
@@ -371,16 +373,18 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
             }
             throw ignoredBeCause;
         }*/
-        
+
         //try without ExecutorService - call callable directly
         // ... there are more locks when processing the callable
-        try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
-            return createPICallable.call();
-        } catch (Exception ignoredBeCause) {
-            if (ignoredBeCause.getCause() instanceof MCRPersistentIdentifierException pie) {
-                throw pie;
+        synchronized (obj.getId()) {
+            try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
+                return createPICallable.call();
+            } catch (Exception ignoredBeCause) {
+                if (ignoredBeCause.getCause() instanceof MCRPersistentIdentifierException pie) {
+                    throw pie;
+                }
+                throw new ExecutionException(ignoredBeCause);
             }
-            throw new ExecutionException(ignoredBeCause);
         }
     }
 
