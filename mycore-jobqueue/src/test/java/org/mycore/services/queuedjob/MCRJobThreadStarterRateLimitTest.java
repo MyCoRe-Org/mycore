@@ -23,8 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,7 +53,11 @@ import org.mycore.test.MyCoReTest;
     @MCRTestProperty(key = "MCR.QueuedJob.SlowJobAction.RateLimit.Period", string = "1"),
     @MCRTestProperty(key = "MCR.QueuedJob.LongIntervalJobAction.JobThreads", string = "1"),
     @MCRTestProperty(key = "MCR.QueuedJob.LongIntervalJobAction.RateLimit.MaxJobs", string = "1"),
-    @MCRTestProperty(key = "MCR.QueuedJob.LongIntervalJobAction.RateLimit.Period", string = "60")
+    @MCRTestProperty(key = "MCR.QueuedJob.LongIntervalJobAction.RateLimit.Period", string = "60"),
+    @MCRTestProperty(key = "MCR.QueuedJob.PausingJobAction.JobThreads", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.PausingJobAction.RateLimit.Pause", string = "2"),
+    @MCRTestProperty(key = "MCR.QueuedJob.RetryAfterJobAction.JobThreads", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.RetryAfterJobAction.RateLimit.Pause", string = "1")
 })
 public class MCRJobThreadStarterRateLimitTest {
 
@@ -93,6 +100,43 @@ public class MCRJobThreadStarterRateLimitTest {
 
         thread.join(5000);
         assertFalse(thread.isAlive(), "The job manager should stop when closed during the rate limit wait");
+    }
+
+    @Test
+    public void testPauseAfterRetryLater() throws InterruptedException {
+        assertPauseAfterRetryLater(PausingJobAction.class, 2000);
+    }
+
+    @Test
+    public void testLongerRetryAfterExtendsPause() throws InterruptedException {
+        assertPauseAfterRetryLater(RetryAfterJobAction.class, 3000);
+    }
+
+    private static void assertPauseAfterRetryLater(Class<? extends MCRJobAction> action, long pauseMs)
+        throws InterruptedException {
+        MCRConfiguration2JobConfig config = new MCRConfiguration2JobConfig();
+        MCRJobDAOJPAImpl dao = new MCRJobDAOJPAImpl();
+        MCRJobQueue queue = new MCRJobQueue(action, config, dao);
+        MCRJobThreadStarter starter = new MCRJobThreadStarter(action, config, queue);
+        offerJobs(action, queue, 2);
+
+        Thread thread = new Thread(starter);
+        thread.start();
+        try {
+            waitForFinishedJobs(action, dao, 1);
+        } finally {
+            starter.prepareClose();
+            starter.close();
+        }
+
+        List<MCRJob> jobs = dao.getJobs(action, null, null, null, null);
+        MCRJob failedJob = jobs.stream().filter(job -> job.getStatus() == MCRJobStatus.ERROR).findFirst()
+            .orElseThrow();
+        MCRJob finishedJob = jobs.stream().filter(job -> job.getStatus() == MCRJobStatus.FINISHED).findFirst()
+            .orElseThrow();
+        long interval = finishedJob.getStart().getTime() - failedJob.getStart().getTime();
+        assertTrue(interval >= pauseMs,
+            "The next job should be started at least " + pauseMs + " ms later, but was " + interval + " ms");
     }
 
     private static void assertJobStartsAreSpread(Class<? extends MCRJobAction> action, int jobCount,
@@ -157,13 +201,47 @@ public class MCRJobThreadStarterRateLimitTest {
         }
 
         @Override
-        public void execute() {
+        public void execute() throws ExecutionException {
             super.execute();
             long duration = SLOW_JOB_MIN_DURATION_MS + Integer.parseInt(job.getParameter("count")) * 137 % 400;
             try {
                 Thread.sleep(duration);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    public static class PausingJobAction extends MCRTestJobActionBase {
+
+        private static final AtomicBoolean FAILED = new AtomicBoolean();
+
+        public PausingJobAction(MCRJob job) {
+            super(job);
+        }
+
+        @Override
+        public void execute() throws ExecutionException {
+            super.execute();
+            if (!FAILED.getAndSet(true)) {
+                throw new MCRJobRetryLaterException("Rate limit exceeded", null);
+            }
+        }
+    }
+
+    public static class RetryAfterJobAction extends MCRTestJobActionBase {
+
+        private static final AtomicBoolean FAILED = new AtomicBoolean();
+
+        public RetryAfterJobAction(MCRJob job) {
+            super(job);
+        }
+
+        @Override
+        public void execute() throws ExecutionException {
+            super.execute();
+            if (!FAILED.getAndSet(true)) {
+                throw new MCRJobRetryLaterException("Rate limit exceeded", null, Duration.ofSeconds(3));
             }
         }
     }

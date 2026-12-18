@@ -80,6 +80,16 @@ public class MCRDelegatingJobConfig implements MCRJobConfig {
     }
 
     @Override
+    public Optional<Duration> rateLimitPause(Class<? extends MCRJobAction> action) {
+        return delegate.rateLimitPause(action);
+    }
+
+    @Override
+    public Duration rateLimitPause() {
+        return delegate.rateLimitPause();
+    }
+
+    @Override
     public Integer maxJobThreadCount() {
         return delegate.maxJobThreadCount();
     }

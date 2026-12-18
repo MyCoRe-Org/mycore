@@ -19,6 +19,9 @@
 package org.mycore.pi.util;
 
 import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -26,6 +29,10 @@ import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.utils.DateUtils;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpHeaders;
+import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.mycore.common.MCRException;
@@ -51,6 +58,34 @@ public class MCRHttpUtils {
                             .build())
                     .setTlsSocketStrategy(DefaultClientTlsStrategy.createSystemDefault())
                     .build());
+    }
+
+    /**
+     * Returns the time to wait given by the <code>Retry-After</code> header of a response, either as seconds or as
+     * HTTP date.
+     *
+     * @param response the response
+     * @return the time to wait, empty if the header is missing, invalid or in the past
+     */
+    public static Optional<Duration> getRetryAfter(HttpResponse response) {
+        Header header = response.getFirstHeader(HttpHeaders.RETRY_AFTER);
+        if (header == null || header.getValue() == null) {
+            return Optional.empty();
+        }
+        String value = header.getValue().trim();
+        if (value.matches("\\d+")) {
+            try {
+                return Optional.of(Duration.ofSeconds(Long.parseLong(value)));
+            } catch (NumberFormatException e) {
+                return Optional.empty();
+            }
+        }
+        Instant date = DateUtils.parseStandardDate(value);
+        if (date == null) {
+            return Optional.empty();
+        }
+        Duration retryAfter = Duration.between(Instant.now(), date);
+        return retryAfter.isNegative() ? Optional.empty() : Optional.of(retryAfter);
     }
 
     public static HttpClientResponseHandler<MCRContent> getMCRContentResponseHandler(URI requestURI) {

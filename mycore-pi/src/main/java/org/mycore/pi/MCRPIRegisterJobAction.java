@@ -67,7 +67,7 @@ public class MCRPIRegisterJobAction extends MCRJobAction {
         try {
             getRegistrationService().delegateAction(this.job.getParameters());
         } catch (MCRDatacenterRateLimitException e) {
-            throw new MCRJobRetryLaterException(e.getMessage(), e);
+            throw new MCRJobRetryLaterException(e.getMessage(), e, e.getRetryAfter().orElse(null));
         } catch (MCRPersistentIdentifierException e) {
             throw new ExecutionException(e);
         }

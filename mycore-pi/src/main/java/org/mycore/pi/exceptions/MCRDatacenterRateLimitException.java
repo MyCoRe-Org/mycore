@@ -20,6 +20,8 @@
 package org.mycore.pi.exceptions;
 
 import java.io.Serial;
+import java.time.Duration;
+import java.util.Optional;
 
 /**
  * Thrown if a datacenter rejects a request because of a rate limit or an exceeded quota. The request may succeed
@@ -30,12 +32,35 @@ public class MCRDatacenterRateLimitException extends MCRDatacenterException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    private final Duration retryAfter;
+
     /**
      * Creates a new instance.
      *
      * @param message the detail message
      */
     public MCRDatacenterRateLimitException(String message) {
+        this(message, null);
+    }
+
+    /**
+     * Creates a new instance.
+     *
+     * @param message the detail message
+     * @param retryAfter the time the datacenter asked to wait before the next request, may be <code>null</code>
+     */
+    public MCRDatacenterRateLimitException(String message, Duration retryAfter) {
         super(message);
+        this.retryAfter = retryAfter;
+    }
+
+    /**
+     * Returns the time the datacenter asked to wait before the next request, e.g. from a <code>Retry-After</code>
+     * header.
+     *
+     * @return the optional time to wait
+     */
+    public Optional<Duration> getRetryAfter() {
+        return Optional.ofNullable(retryAfter);
     }
 }

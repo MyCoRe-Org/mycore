@@ -142,7 +142,8 @@ public class MCRCrossrefClient {
                     case HttpStatus.SC_TOO_MANY_REQUESTS:
                         yield MCRResultOrException.ofException(new MCRDatacenterRateLimitException(
                             String.format(Locale.ROOT, "Rate limit of Crossref exceeded: (%d)%s",
-                                statusCode, response.getReasonPhrase())));
+                                statusCode, response.getReasonPhrase()),
+                            org.mycore.pi.util.MCRHttpUtils.getRetryAfter(response).orElse(null)));
                     default:
                         if (entity != null) {
                             try (InputStream inputStream = entity.getContent()) {
