@@ -140,9 +140,8 @@ public class MCRCrossrefClient {
                         }
                         yield MCRResultOrException.ofResult(null); // everything OK!
                     case HttpStatus.SC_TOO_MANY_REQUESTS:
-                    case HttpStatus.SC_SERVICE_UNAVAILABLE:
                         yield MCRResultOrException.ofException(new MCRDatacenterRateLimitException(
-                            String.format(Locale.ROOT, "Rate limit or deposit quota of Crossref exceeded: (%d)%s",
+                            String.format(Locale.ROOT, "Rate limit of Crossref exceeded: (%d)%s",
                                 statusCode, response.getReasonPhrase())));
                     default:
                         if (entity != null) {
