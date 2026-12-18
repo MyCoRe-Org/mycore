@@ -25,6 +25,7 @@ import java.util.StringTokenizer;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import javax.xml.transform.Source;
 import javax.xml.transform.URIResolver;
@@ -268,11 +269,16 @@ public class MCRClassificationURIResolver implements URIResolver {
          * Classifications absent from this map are sorted by default.
          */
         @MCRPropertyMap(name = "Sort", required = false)
-        public Map<String, Boolean> sortMap;
+        public Map<String, String> sortMap;
 
         @Override
         public MCRClassificationURIResolver get() {
-            return new MCRClassificationURIResolver(Integer.parseInt(capacity), formatMap, sortMap);
+            return new MCRClassificationURIResolver(Integer.parseInt(capacity), formatMap, getSortMap());
+        }
+
+        private Map<String, Boolean> getSortMap() {
+            return sortMap.entrySet().stream().collect(Collectors.toMap(
+                Map.Entry::getKey, entry -> Boolean.parseBoolean(entry.getValue())));
         }
 
     }
