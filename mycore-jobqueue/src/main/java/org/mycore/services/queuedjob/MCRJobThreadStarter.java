@@ -58,6 +58,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private static final long ONE_MINUTE_IN_MS = TimeUnit.MINUTES.toMillis(1);
 
+    private static final long ONE_MINUTE_IN_NANOS = TimeUnit.MINUTES.toNanos(1);
+
     private static final Logger LOGGER = LogManager.getLogger();
 
     private final MCRJobQueue jobQueue;
@@ -86,7 +88,7 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private final Duration minJobInterval;
 
-    private long nextJobStart;
+    private long nextJobStart = System.nanoTime();
 
     MCRJobThreadStarter(Class<? extends MCRJobAction> action, MCRJobConfig config, MCRJobQueue jobQueue) {
         this.config = config;
@@ -148,13 +150,15 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         LOGGER.info("JobManager for {} with {} thread(s) is started", action::getName, this::getMaxJobThreadCount);
         while (running) {
             try {
-                while (hasFreeJobThreads() && awaitRateLimit()) {
+                while (awaitRateLimit() && hasFreeJobThreads()) {
                     if (!scheduleNextJob()) {
                         break;
                     }
-                    nextJobStart = System.currentTimeMillis() + minJobInterval.toMillis();
+                    nextJobStart = System.nanoTime() + minJobInterval.toNanos();
                 }
-                listener.awaitSignal(ONE_MINUTE_IN_MS);
+                if (running) {
+                    listener.awaitSignal(ONE_MINUTE_IN_NANOS);
+                }
             } catch (PersistenceException e) {
                 LOGGER.warn("We have an database error, sleep and run later.", e);
                 try {
@@ -177,10 +181,10 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
      * @return true if the job manager is still running
      */
     private boolean awaitRateLimit() throws InterruptedException {
-        long remaining = nextJobStart - System.currentTimeMillis();
+        long remaining = nextJobStart - System.nanoTime();
         while (running && remaining > 0) {
             listener.awaitSignal(remaining);
-            remaining = nextJobStart - System.currentTimeMillis();
+            remaining = nextJobStart - System.nanoTime();
         }
         return running;
     }
@@ -221,7 +225,13 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             }
             if (job != null && action != null && action.isActivated() && !jobExecutor.isShutdown()) {
                 LOGGER.info("Creating:{}", job);
-                processableExecutor.submit(new MCRJobRunnable(job, config, List.of(listener), action));
+                activeThreads.incrementAndGet();
+                try {
+                    processableExecutor.submit(new MCRJobRunnable(job, config, List.of(listener), action));
+                } catch (RuntimeException e) {
+                    activeThreads.decrementAndGet();
+                    throw e;
+                }
                 return true;
             }
         } finally {
@@ -338,12 +348,12 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             notifyAll();
         }
 
-        synchronized void awaitSignal(long timeoutMillis) throws InterruptedException {
-            long deadline = System.currentTimeMillis() + timeoutMillis;
-            long remaining = timeoutMillis;
+        synchronized void awaitSignal(long timeoutNanos) throws InterruptedException {
+            long deadline = System.nanoTime() + timeoutNanos;
+            long remaining = timeoutNanos;
             while (!signalled && remaining > 0) {
-                wait(remaining);
-                remaining = deadline - System.currentTimeMillis();
+                TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                remaining = deadline - System.nanoTime();
             }
             signalled = false;
         }
@@ -390,7 +400,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
     }
 
     /**
-     * A {@link ThreadPoolExecutor} that counts the number of active threads. (without iterating over the thread pool)
+     * A {@link ThreadPoolExecutor} that decrements the number of active threads when a job is done. The number is
+     * incremented before a job is submitted, so the manager never submits more jobs than there are threads.
      */
     private static final class ActiveCountingThreadPoolExecutor extends ThreadPoolExecutor {
 
@@ -413,14 +424,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             super.afterExecute(r, t);
             activeThreads.decrementAndGet();
             // the listeners were notified while this job still occupied its thread, so notify again now that the
-            // thread is actually free, otherwise the manager only notices it after ONE_MINUTE_IN_MS
+            // thread is actually free, otherwise the manager only notices it after ONE_MINUTE_IN_NANOS
             jobThreadFreed.signal();
-        }
-
-        @Override
-        protected void beforeExecute(Thread t, Runnable r) {
-            super.beforeExecute(t, r);
-            activeThreads.incrementAndGet();
         }
 
     }

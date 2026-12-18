@@ -20,6 +20,7 @@
 package org.mycore.services.queuedjob;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Date;
@@ -31,6 +32,7 @@ import org.mycore.common.MCRTestConfiguration;
 import org.mycore.common.MCRTestProperty;
 import org.mycore.common.processing.impl.MCRCentralProcessableRegistry;
 import org.mycore.services.queuedjob.action.MCRTestJobAction2;
+import org.mycore.services.queuedjob.action.MCRTestJobActionBase;
 import org.mycore.services.queuedjob.config2.MCRConfiguration2JobConfig;
 import org.mycore.test.MCRJPAExtension;
 import org.mycore.test.MCRJPATestHelper;
@@ -42,7 +44,13 @@ import org.mycore.test.MyCoReTest;
     @MCRTestProperty(key = "MCR.Processable.Registry.Class", classNameOf = MCRCentralProcessableRegistry.class),
     @MCRTestProperty(key = "MCR.QueuedJob.MCRTestJobAction2.JobThreads", string = "2"),
     @MCRTestProperty(key = "MCR.QueuedJob.MCRTestJobAction2.RateLimit.MaxJobs", string = "2"),
-    @MCRTestProperty(key = "MCR.QueuedJob.MCRTestJobAction2.RateLimit.Period", string = "2")
+    @MCRTestProperty(key = "MCR.QueuedJob.MCRTestJobAction2.RateLimit.Period", string = "2"),
+    @MCRTestProperty(key = "MCR.QueuedJob.SlowJobAction.JobThreads", string = "2"),
+    @MCRTestProperty(key = "MCR.QueuedJob.SlowJobAction.RateLimit.MaxJobs", string = "10"),
+    @MCRTestProperty(key = "MCR.QueuedJob.SlowJobAction.RateLimit.Period", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.LongIntervalJobAction.JobThreads", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.LongIntervalJobAction.RateLimit.MaxJobs", string = "1"),
+    @MCRTestProperty(key = "MCR.QueuedJob.LongIntervalJobAction.RateLimit.Period", string = "60")
 })
 public class MCRJobThreadStarterRateLimitTest {
 
@@ -50,50 +58,120 @@ public class MCRJobThreadStarterRateLimitTest {
 
     private static final long MIN_JOB_INTERVAL_MS = 1000;
 
+    private static final int SLOW_JOB_COUNT = 30;
+
+    private static final long SLOW_JOB_MIN_DURATION_MS = 200;
+
+    private static final long SLOW_JOB_INTERVAL_MS = 100;
+
     @Test
     public void testJobStartsAreSpread() throws InterruptedException {
+        assertJobStartsAreSpread(MCRTestJobAction2.class, JOB_COUNT, MIN_JOB_INTERVAL_MS, 100);
+    }
+
+    @Test
+    public void testJobStartsAreSpreadWhileJobThreadsAreBusy() throws InterruptedException {
+        assertJobStartsAreSpread(SlowJobAction.class, SLOW_JOB_COUNT, SLOW_JOB_INTERVAL_MS, 50);
+    }
+
+    @Test
+    public void testCloseDuringRateLimitWait() throws InterruptedException {
         MCRConfiguration2JobConfig config = new MCRConfiguration2JobConfig();
         MCRJobDAOJPAImpl dao = new MCRJobDAOJPAImpl();
-        MCRJobQueue queue = new MCRJobQueue(MCRTestJobAction2.class, config, dao);
-        MCRJobThreadStarter starter = new MCRJobThreadStarter(MCRTestJobAction2.class, config, queue);
+        MCRJobQueue queue = new MCRJobQueue(LongIntervalJobAction.class, config, dao);
+        MCRJobThreadStarter starter = new MCRJobThreadStarter(LongIntervalJobAction.class, config, queue);
+        offerJobs(LongIntervalJobAction.class, queue, 2);
 
-        for (int i = 0; i < JOB_COUNT; i++) {
-            MCRJob job = new MCRJob(MCRTestJobAction2.class);
+        Thread thread = new Thread(starter);
+        thread.start();
+        try {
+            waitForFinishedJobs(LongIntervalJobAction.class, dao, 1);
+        } finally {
+            starter.prepareClose();
+            starter.close();
+        }
+
+        thread.join(5000);
+        assertFalse(thread.isAlive(), "The job manager should stop when closed during the rate limit wait");
+    }
+
+    private static void assertJobStartsAreSpread(Class<? extends MCRJobAction> action, int jobCount,
+        long minJobIntervalMs, long toleranceMs) throws InterruptedException {
+        MCRConfiguration2JobConfig config = new MCRConfiguration2JobConfig();
+        MCRJobDAOJPAImpl dao = new MCRJobDAOJPAImpl();
+        MCRJobQueue queue = new MCRJobQueue(action, config, dao);
+        MCRJobThreadStarter starter = new MCRJobThreadStarter(action, config, queue);
+        offerJobs(action, queue, jobCount);
+
+        Thread thread = new Thread(starter);
+        thread.start();
+        try {
+            waitForFinishedJobs(action, dao, jobCount);
+        } finally {
+            starter.prepareClose();
+            starter.close();
+        }
+
+        List<Long> starts = getFinishedJobs(action, dao).stream()
+            .map(job -> job.getStart().getTime())
+            .sorted()
+            .toList();
+        assertEquals(jobCount, starts.size(), "All jobs should be finished");
+        for (int i = 1; i < starts.size(); i++) {
+            long interval = starts.get(i) - starts.get(i - 1);
+            assertTrue(interval >= minJobIntervalMs - toleranceMs,
+                "Jobs should be started at least " + minJobIntervalMs + " ms apart, but was " + interval + " ms");
+        }
+    }
+
+    private static void offerJobs(Class<? extends MCRJobAction> action, MCRJobQueue queue, int jobCount) {
+        for (int i = 0; i < jobCount; i++) {
+            MCRJob job = new MCRJob(action);
             job.setParameter("count", String.valueOf(i));
             job.setStatus(MCRJobStatus.NEW);
             job.setAdded(new Date());
             queue.offer(job);
         }
         MCRJPATestHelper.startNewTransaction();
+    }
 
-        Thread thread = new Thread(starter);
-        thread.start();
-        try {
-            long deadline = System.currentTimeMillis() + 10_000;
-            while (getFinishedJobs(dao).size() < JOB_COUNT && System.currentTimeMillis() < deadline) {
-                Thread.sleep(100);
-                MCRJPATestHelper.startNewTransaction();
-            }
-        } finally {
-            starter.prepareClose();
-            starter.close();
-        }
-
-        List<Long> starts = getFinishedJobs(dao).stream()
-            .map(job -> job.getStart().getTime())
-            .sorted()
-            .toList();
-        assertEquals(JOB_COUNT, starts.size(), "All jobs should be finished");
-        for (int i = 1; i < starts.size(); i++) {
-            long interval = starts.get(i) - starts.get(i - 1);
-            assertTrue(interval >= MIN_JOB_INTERVAL_MS - 100,
-                "Jobs should be started at least " + MIN_JOB_INTERVAL_MS + " ms apart, but was " + interval + " ms");
+    private static void waitForFinishedJobs(Class<? extends MCRJobAction> action, MCRJobDAOJPAImpl dao,
+        int jobCount) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (getFinishedJobs(action, dao).size() < jobCount && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+            MCRJPATestHelper.startNewTransaction();
         }
     }
 
-    private static List<MCRJob> getFinishedJobs(MCRJobDAOJPAImpl dao) {
-        return dao.getJobs(MCRTestJobAction2.class, null, null, null, null).stream()
+    private static List<MCRJob> getFinishedJobs(Class<? extends MCRJobAction> action, MCRJobDAOJPAImpl dao) {
+        return dao.getJobs(action, null, null, null, null).stream()
             .filter(job -> job.getStatus() == MCRJobStatus.FINISHED)
             .toList();
+    }
+
+    public static class SlowJobAction extends MCRTestJobActionBase {
+
+        public SlowJobAction(MCRJob job) {
+            super(job);
+        }
+
+        @Override
+        public void execute() {
+            super.execute();
+            long duration = SLOW_JOB_MIN_DURATION_MS + Integer.parseInt(job.getParameter("count")) * 137 % 400;
+            try {
+                Thread.sleep(duration);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    public static class LongIntervalJobAction extends MCRTestJobActionBase {
+
+        public LongIntervalJobAction(MCRJob job) {
+            super(job);
+        }
     }
 }
