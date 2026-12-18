@@ -176,7 +176,7 @@
       "name": "mods.dateIssued.*",
       "type": "string",
       "stored": true,
-      "multiValued": true
+      "multiValued": false
     }
   },
   {
@@ -452,7 +452,7 @@
     "add-dynamic-field": {
       "name": "mods.yearIssued.*",
       "type": "pint",
-      "multiValued": true
+      "multiValued": false
     }
   },
   {
