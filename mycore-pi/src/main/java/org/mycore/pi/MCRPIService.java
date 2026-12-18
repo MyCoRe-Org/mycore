@@ -342,7 +342,6 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
         // There are many querys that require the current database state.
         // So we start a new transaction within the synchronized block
         final MCRFixedUserCallable<T> createPICallable = new MCRFixedUserCallable<>(() -> {
-            try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
                 this.validateRegistration(obj, additional, updateObject);
                 final T identifier = getNewIdentifier(obj, additional);
                 MCRPIServiceDates dates = this.registerIdentifier(obj, additional, identifier);
@@ -361,10 +360,9 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
                 }
 
                 return identifier;
-            }
         }, MCRSessionMgr.getCurrentSession().getUserInformation());
 
-        try {
+        try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
             return REGISTER_POOL.submit(createPICallable).get();
         } catch (ExecutionException ignoredBeCause) {
             if (ignoredBeCause.getCause() instanceof MCRPersistentIdentifierException pie) {
