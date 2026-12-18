@@ -158,7 +158,7 @@
     "add-field": {
       "name": "mets_label",
       "type": "text_general",
-      "multiValued": true,
+      "multiValued": true
     }
   }
 ]
