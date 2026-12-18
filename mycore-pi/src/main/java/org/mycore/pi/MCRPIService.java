@@ -362,6 +362,7 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
                 return identifier;
         }, MCRSessionMgr.getCurrentSession().getUserInformation());
 
+        /*
         try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
             return REGISTER_POOL.submit(createPICallable).get();
         } catch (ExecutionException ignoredBeCause) {
@@ -369,6 +370,17 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
                 throw pie;
             }
             throw ignoredBeCause;
+        }*/
+        
+        //try without ExecutorService - call callable directly
+        // ... there are more locks when processing the callable
+        try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
+            return createPICallable.call();
+        } catch (Exception ignoredBeCause) {
+            if (ignoredBeCause.getCause() instanceof MCRPersistentIdentifierException pie) {
+                throw pie;
+            }
+            throw new ExecutionException(ignoredBeCause);
         }
     }
 
