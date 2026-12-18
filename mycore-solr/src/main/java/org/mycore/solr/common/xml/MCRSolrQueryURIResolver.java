@@ -104,7 +104,9 @@ public class MCRSolrQueryURIResolver implements URIResolver {
             throw new MCRException("Did not understand uri: " + href);
         }
         Optional<String> core = Optional.ofNullable(matcher.group(CORE_GROUP_NAME));
-        Optional<String> requestHandler = Optional.ofNullable(matcher.group(REQUEST_HANDLER_GROUP_NAME));
+        String requestHandler = Optional.ofNullable(matcher.group(REQUEST_HANDLER_GROUP_NAME))
+            .map("/"::concat)
+            .orElse("/select");
         Optional<String> query = Optional.ofNullable(matcher.group(QUERY_GROUP_NAME));
 
         if (query.isEmpty()) {
@@ -118,7 +120,7 @@ public class MCRSolrQueryURIResolver implements URIResolver {
 
         ModifiableSolrParams params = MCRSolrUtils.parseQueryString(query.get());
         try {
-            InputStream inputStream = MCRSolrSearchUtils.streamRawXML(client, requestHandler.orElse("/select"), params);
+            InputStream inputStream = MCRSolrSearchUtils.streamRawXML(client, requestHandler, params);
             MCRByteContent result = new MCRByteContent(inputStream.readAllBytes());
             result.setSystemId(href);
             return result.getSource();
