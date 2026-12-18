@@ -104,26 +104,30 @@
     <!-- MODE=formline -->
 
     <xsl:template match="xeduser:template[contains('textInput|passwordInput|selectInput|checkboxList|radioList|textArea', @name)]" mode="formline">
+        <xsl:if test="string-length(@i18n) &gt; 0">
+            <xsl:apply-templates select="." mode="label"/>
+        </xsl:if>
         <div>
             <xsl:attribute name="class">
                 <xsl:if test="string-length(@i18n) = 0">
                     <xsl:value-of select="concat('offset-md-', $label-width, ' ')"/>
                 </xsl:if>
-
-                <xsl:value-of select="concat('input-group col-md-', $input-width, ' ')"/>
-                <xsl:if test="@required = 'true'">
-                    <xsl:value-of select="'required '"/>
-                </xsl:if>
+                <xsl:value-of select="concat('col-md-', $input-width, ' ')"/>
                 <xsl:value-of select="'{$xed-validation-marker}'"/>
             </xsl:attribute>
 
-            <xsl:if test="string-length(@i18n) &gt; 0">
-                <xsl:apply-templates select="." mode="label" />
-            </xsl:if>
-
-            <xsl:apply-templates select="." mode="widget" />
-            <xsl:apply-templates select="." mode="inputTooltip" />
-            <xsl:apply-templates select="." mode="validation" />
+            <xsl:choose>
+                <xsl:when test="@tooltip">
+                    <div class="input-group">
+                        <xsl:apply-templates select="." mode="widget"/>
+                        <xsl:apply-templates select="." mode="inputTooltip"/>
+                    </div>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:apply-templates select="." mode="widget"/>
+                </xsl:otherwise>
+            </xsl:choose>
+            <xsl:apply-templates select="." mode="validation"/>
         </div>
     </xsl:template>
 
@@ -182,7 +186,7 @@
             </xsl:variable>
             <xsl:if test="not($display='global')">
                 <xed:if test="contains($xed-validation-marker, $MCR.XEditor.Validation.Marker.error)">
-                    <span class="fas fa-exclamation-triangle form-control-feedback" data-toggle="tooltip" data-placement="top" title="{concat('{i18n:', @i18n.error, '}')}"></span>
+                    <span class="fas fa-exclamation-triangle form-control-feedback" data-bs-toggle="tooltip" data-bs-placement="top" title="{concat('{i18n:', @i18n.error, '}')}"/>
                 </xed:if>
             </xsl:if>
             <xed:validate display="{$display}" required="{@required}">
@@ -298,7 +302,7 @@
     </xsl:template>
 
     <xsl:template match="xeduser:template" mode="label">
-        <label for="{@id}" class="col-md-{$label-width} col-form-label control-label">
+        <label for="{@id}" class="col-12 col-md-{$label-width} col-form-label control-label">
             <xed:output i18n="{@i18n}" />
         </label>
     </xsl:template>
