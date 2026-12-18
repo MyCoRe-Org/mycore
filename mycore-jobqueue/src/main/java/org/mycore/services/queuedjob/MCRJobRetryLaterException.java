@@ -29,7 +29,7 @@ import java.util.concurrent.ExecutionException;
  * rate limit of a remote service. The job is set to {@link MCRJobStatus#ERROR} without counting as a failed try, so
  * it is retried after {@link MCRJobConfig#timeTillReset(Class)} by the {@link MCRJobResetter}. No further job of the
  * same action is started for {@link MCRJobConfig#rateLimitPause(Class)} or {@link #getRetryAfter()}, whichever is
- * longer.
+ * longer, but not longer than {@link MCRJobConfig#rateLimitMaxPause(Class)}.
  */
 public class MCRJobRetryLaterException extends ExecutionException {
 

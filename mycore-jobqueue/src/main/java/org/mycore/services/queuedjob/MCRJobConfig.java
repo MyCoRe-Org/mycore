@@ -131,7 +131,8 @@ public interface MCRJobConfig {
     Duration rateLimitPeriod();
 
     /**
-     * The time no job of the given action is started after a job failed with {@link MCRJobRetryLaterException}.
+     * The time no job of the given action is started after a job failed with {@link MCRJobRetryLaterException}. The
+     * pause applies to all jobs of the action, even if they call different services.
      * @param action the action
      * @return the optional pause as duration
      */
@@ -144,6 +145,21 @@ public interface MCRJobConfig {
      * @see #rateLimitPause(Class)
      */
     Duration rateLimitPause();
+
+    /**
+     * The upper limit for the time a remote service may ask to wait ({@link MCRJobRetryLaterException#getRetryAfter()})
+     * before the next job of the given action is started.
+     * @param action the action
+     * @return the optional maximum pause as duration
+     */
+    Optional<Duration> rateLimitMaxPause(Class<? extends MCRJobAction> action);
+
+    /**
+     * The upper limit for the time a remote service may ask to wait before the next job of an action is started.
+     * @return the maximum pause as duration
+     * @see #rateLimitMaxPause(Class)
+     */
+    Duration rateLimitMaxPause();
 
     /**
      * Returns the list of {@link MCRJobStatusListener} for the given action.
