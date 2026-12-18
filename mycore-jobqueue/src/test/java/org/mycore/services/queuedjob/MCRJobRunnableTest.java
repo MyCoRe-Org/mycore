@@ -19,34 +19,43 @@
 
 package org.mycore.services.queuedjob;
 
-import java.util.List;
-import java.util.Map;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import org.junit.Assert;
-import org.junit.Test;
-import org.mycore.common.MCRJPATestCase;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mycore.backend.jpa.MCREntityManagerProvider;
+import org.mycore.common.MCRTestConfiguration;
+import org.mycore.common.MCRTestProperty;
 import org.mycore.common.processing.impl.MCRCentralProcessableRegistry;
 import org.mycore.services.queuedjob.action.MCRTestJobAction1;
 import org.mycore.services.queuedjob.config2.MCRConfiguration2JobConfig;
+import org.mycore.test.MCRJPAExtension;
+import org.mycore.test.MCRJPATestHelper;
+import org.mycore.test.MyCoReTest;
 
-import jakarta.persistence.EntityTransaction;
-
-public class MCRJobRunnableTest extends MCRJPATestCase {
+@MyCoReTest
+@ExtendWith(MCRJPAExtension.class)
+@MCRTestConfiguration(properties = {
+    @MCRTestProperty(key = "MCR.Processable.Registry.Class", classNameOf = MCRCentralProcessableRegistry.class)
+})
+public class MCRJobRunnableTest {
 
     @Test
     public void testRetryLaterDoesNotCountAsTry() throws InterruptedException {
         MCRJob job = runJob("retryLater");
 
-        Assert.assertEquals(MCRJobStatus.ERROR, job.getStatus());
-        Assert.assertEquals(Integer.valueOf(0), job.getTries());
+        assertEquals(MCRJobStatus.ERROR, job.getStatus());
+        assertEquals(Integer.valueOf(0), job.getTries());
     }
 
     @Test
     public void testErrorCountsAsTry() throws InterruptedException {
         MCRJob job = runJob("error");
 
-        Assert.assertEquals(MCRJobStatus.ERROR, job.getStatus());
-        Assert.assertEquals(Integer.valueOf(1), job.getTries());
+        assertEquals(MCRJobStatus.ERROR, job.getStatus());
+        assertEquals(Integer.valueOf(1), job.getTries());
     }
 
     private MCRJob runJob(String failureParameter) throws InterruptedException {
@@ -59,23 +68,15 @@ public class MCRJobRunnableTest extends MCRJPATestCase {
         job.setTries(0);
         dao.addJob(job);
 
-        EntityTransaction transaction = getEntityManager().get().getTransaction();
-        transaction.commit();
+        MCRJPATestHelper.endTransaction();
 
         MCRJobRunnable runnable = new MCRJobRunnable(job, config, List.of(), new MCRTestJobAction1(job));
         Thread thread = new Thread(runnable);
         thread.start();
         thread.join(60_000);
 
-        transaction.begin();
-        getEntityManager().get().clear();
+        MCRJPATestHelper.beginTransaction();
+        MCREntityManagerProvider.getCurrentEntityManager().clear();
         return dao.getJobs(MCRTestJobAction1.class, null, null, null, null).getFirst();
-    }
-
-    @Override
-    protected Map<String, String> getTestProperties() {
-        Map<String, String> props = super.getTestProperties();
-        props.put("MCR.Processable.Registry.Class", MCRCentralProcessableRegistry.class.getName());
-        return props;
     }
 }
