@@ -60,6 +60,26 @@ public class MCRDelegatingJobConfig implements MCRJobConfig {
     }
 
     @Override
+    public Optional<Integer> rateLimitMaxJobs(Class<? extends MCRJobAction> action) {
+        return delegate.rateLimitMaxJobs(action);
+    }
+
+    @Override
+    public Optional<Integer> rateLimitMaxJobs() {
+        return delegate.rateLimitMaxJobs();
+    }
+
+    @Override
+    public Optional<Duration> rateLimitPeriod(Class<? extends MCRJobAction> action) {
+        return delegate.rateLimitPeriod(action);
+    }
+
+    @Override
+    public Duration rateLimitPeriod() {
+        return delegate.rateLimitPeriod();
+    }
+
+    @Override
     public Integer maxJobThreadCount() {
         return delegate.maxJobThreadCount();
     }
