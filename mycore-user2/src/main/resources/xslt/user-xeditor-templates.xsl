@@ -65,10 +65,7 @@
                 </xsl:when>
                 <xsl:otherwise>
                     <div>
-                        <xsl:variable name="rclass">
-                            <xsl:if test="@required = 'true'"> required </xsl:if>
-                        </xsl:variable>
-                        <xsl:attribute name="class">mcr-form-group mb-3 {$xed-validation-marker} row <xsl:value-of select="$rclass"/></xsl:attribute>
+                        <xsl:attribute name="class">mcr-form-group mb-3 {$xed-validation-marker} row </xsl:attribute>
                         <xsl:apply-templates select="." mode="formline" />
                     </div>
                 </xsl:otherwise>
@@ -108,23 +105,29 @@
 
     <xsl:template match="xeduser:template[contains('textInput|passwordInput|selectInput|checkboxList|radioList|textArea', @name)]" mode="formline">
         <xsl:if test="string-length(@i18n) &gt; 0">
-            <xsl:apply-templates select="." mode="label" />
+            <xsl:apply-templates select="." mode="label"/>
         </xsl:if>
         <div>
             <xsl:attribute name="class">
                 <xsl:if test="string-length(@i18n) = 0">
-                    <xsl:value-of select="concat('offset-md-',$label-width, ' ')" />
+                    <xsl:value-of select="concat('offset-md-', $label-width, ' ')"/>
                 </xsl:if>
-                <xsl:if test="@tooltip">
-                    <xsl:value-of select="'input-group '" />
-                </xsl:if>
-                <xsl:value-of select="concat('col-md-',$input-width, ' ')" />
-                <xsl:value-of select="'{$xed-validation-marker}'" />
+                <xsl:value-of select="concat('col-md-', $input-width, ' ')"/>
+                <xsl:value-of select="'{$xed-validation-marker}'"/>
             </xsl:attribute>
 
-            <xsl:apply-templates select="." mode="widget" />
-            <xsl:apply-templates select="." mode="inputTooltip" />
-            <xsl:apply-templates select="." mode="validation" />
+            <xsl:choose>
+                <xsl:when test="@tooltip">
+                    <div class="input-group">
+                        <xsl:apply-templates select="." mode="widget"/>
+                        <xsl:apply-templates select="." mode="inputTooltip"/>
+                    </div>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:apply-templates select="." mode="widget"/>
+                </xsl:otherwise>
+            </xsl:choose>
+            <xsl:apply-templates select="." mode="validation"/>
         </div>
     </xsl:template>
 
@@ -183,7 +186,7 @@
             </xsl:variable>
             <xsl:if test="not($display='global')">
                 <xed:if test="contains($xed-validation-marker, $MCR.XEditor.Validation.Marker.error)">
-                    <span class="fas fa-exclamation-triangle form-control-feedback" data-toggle="tooltip" data-placement="top" title="{concat('{i18n:', @i18n.error, '}')}"></span>
+                    <span class="fas fa-exclamation-triangle form-control-feedback" data-bs-toggle="tooltip" data-bs-placement="top" title="{concat('{i18n:', @i18n.error, '}')}"/>
                 </xed:if>
             </xsl:if>
             <xed:validate display="{$display}" required="{@required}">
@@ -299,18 +302,18 @@
     </xsl:template>
 
     <xsl:template match="xeduser:template" mode="label">
-        <label for="{@id}" class="col-md-{$label-width} control-label">
+        <label for="{@id}" class="col-12 col-md-{$label-width} col-form-label control-label">
             <xed:output i18n="{@i18n}" />
         </label>
     </xsl:template>
 
     <xsl:template match="xeduser:template" mode="inputTooltip">
         <xsl:if test="@tooltip">
-            <span class="input-group-addon" data-toggle="tooltip">
+            <span class="input-group-text" data-bs-toggle="tooltip">
                 <xsl:attribute name="title">
                     <xsl:value-of select="concat('{i18n:',@tooltip,'}')" />
                 </xsl:attribute>
-                <i class="icon-info-sign"></i>
+                <i class="fas fa-info"/>
             </span>
         </xsl:if>
     </xsl:template>
