@@ -27,10 +27,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadFactory;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -44,7 +43,6 @@ import org.mycore.backend.jpa.MCREntityManagerProvider;
 import org.mycore.common.MCRCoreVersion;
 import org.mycore.common.MCRException;
 import org.mycore.common.MCRGsonUTCDateAdapter;
-import org.mycore.common.MCRSessionMgr;
 import org.mycore.common.config.MCRConfiguration2;
 import org.mycore.common.config.MCRConfigurationException;
 import org.mycore.common.config.annotation.MCRPostConstruction;
@@ -61,9 +59,8 @@ import org.mycore.pi.backend.MCRPI;
 import org.mycore.pi.doi.MCRDOIService;
 import org.mycore.pi.exceptions.MCRPersistentIdentifierException;
 import org.mycore.services.i18n.MCRTranslation;
-import org.mycore.util.concurrent.MCRFixedUserCallable;
 
-import com.google.common.util.concurrent.ThreadFactoryBuilder;
+import com.google.common.util.concurrent.MoreExecutors;
 import com.google.gson.ExclusionStrategy;
 import com.google.gson.FieldAttributes;
 import com.google.gson.Gson;
@@ -92,17 +89,11 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
     protected static final String TRANSLATE_PREFIX = "component.pi.register.error.";
 
     @SuppressWarnings("unused")
-    private static final ExecutorService REGISTER_POOL;
+    private static final ExecutorService REGISTER_POOL = MoreExecutors.newDirectExecutorService();
     // generated identifier is already present in database
     private static final int ERR_CODE_0_1 = 0x0001;
     @SuppressWarnings("unused")
     private static final Logger LOGGER = LogManager.getLogger();
-
-    static {
-        ThreadFactory threadFactory = new ThreadFactoryBuilder().setNameFormat("MCRPIRegister-#%d")
-            .build();
-        REGISTER_POOL = Executors.newFixedThreadPool(1, threadFactory);
-    }
 
     private final String type;
     private String registrationServiceID;
@@ -343,6 +334,9 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
 
         // There are many querys that require the current database state.
         // So we start a new transaction within the synchronized block
+
+        // RS: START 
+        /*
         final MCRFixedUserCallable<T> createPICallable = new MCRFixedUserCallable<>(() -> {
             this.validateRegistration(obj, additional, updateObject);
             final T identifier = getNewIdentifier(obj, additional);
@@ -363,8 +357,7 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
 
             return identifier;
         }, MCRSessionMgr.getCurrentSession().getUserInformation());
-
-        /*
+        
         try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
             return REGISTER_POOL.submit(createPICallable).get();
         } catch (ExecutionException ignoredBeCause) {
@@ -374,18 +367,45 @@ public abstract class MCRPIService<T extends MCRPersistentIdentifier> {
             throw ignoredBeCause;
         }*/
 
-        //try without ExecutorService - call callable directly
-        // ... there are more locks when processing the callable
-        synchronized (obj.getId()) {
-            try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
-                return createPICallable.call();
-            } catch (Exception ignoredBeCause) {
-                if (ignoredBeCause.getCause() instanceof MCRPersistentIdentifierException pie) {
-                    throw pie;
+        
+
+        //     USE normal Callable and DirectExecutorService in same thread
+        //     I tried try without ExecutorService - call callable directly
+        //      ... there ae more locks when processing the callable
+        
+        
+        final Callable<T> createPICallable = new Callable<>() {
+            @Override
+            public T call() throws MCRPersistentIdentifierException, MCRAccessException {
+                validateRegistration(obj, additional, updateObject);
+                final T identifier = getNewIdentifier(obj, additional);
+                MCRPIServiceDates dates = registerIdentifier(obj, additional, identifier);
+                getMetadataService().insertIdentifier(identifier, obj, additional);
+
+                MCRPI databaseEntry = insertIdentifierToDatabase(obj, additional, identifier, dates);
+
+                addFlagToObject(obj, databaseEntry);
+
+                if (updateObject) {
+                    if (obj instanceof MCRObject object) {
+                        MCRMetadataManager.update(object);
+                    } else if (obj instanceof MCRDerivate derivate) {
+                        MCRMetadataManager.update(derivate);
+                    }
                 }
-                throw new ExecutionException(ignoredBeCause);
+                return identifier;
             }
+        };
+
+        try (MCRObjectLock ignored = MCRMetadataManager.lock(obj.getId())) {
+            return createPICallable.call();
+        } catch (Exception ignoredBeCause) {
+            if (ignoredBeCause.getCause() instanceof MCRPersistentIdentifierException pie) {
+                throw pie;
+            }
+            throw new ExecutionException(ignoredBeCause);
         }
+        // RS: END
     }
 
     public MCRPI insertIdentifierToDatabase(MCRBase obj, String additional, T identifier,
