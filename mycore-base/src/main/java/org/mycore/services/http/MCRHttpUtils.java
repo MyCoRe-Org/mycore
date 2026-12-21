@@ -27,7 +27,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.Executors;
 
 import org.mycore.common.MCRCoreVersion;
 import org.mycore.common.config.MCRConfiguration2;
@@ -46,7 +45,6 @@ public class MCRHttpUtils {
         //setup http client
         return HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
-            .executor(Executors.newVirtualThreadPerTaskExecutor())
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
     }

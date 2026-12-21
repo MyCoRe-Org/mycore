@@ -29,6 +29,7 @@ import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.apache.logging.log4j.LogManager;
@@ -81,6 +82,8 @@ public class MCROAISearchManager {
 
     private final boolean runListRecordsParallel;
 
+    private final int listRecordsThreads;
+
     static {
         String prefix = MCROAIAdapter.PREFIX + "ResumptionTokens.";
         MAX_AGE = MCRConfiguration2.getInt(prefix + "MaxAge").orElse(30) * 60 * 1000;
@@ -90,6 +93,8 @@ public class MCROAISearchManager {
         this.resultMap = new ConcurrentHashMap<>();
         runListRecordsParallel = MCRConfiguration2
             .getOrThrow(MCROAIAdapter.PREFIX + "RunListRecordsParallel", Boolean::parseBoolean);
+        listRecordsThreads = MCRConfiguration2
+            .getOrThrow(MCROAIAdapter.PREFIX + "ListRecordsThreads", Integer::parseInt);
     }
 
     public void init(MCROAIIdentify identify, MCROAIObjectManager objManager, MCROAISetManager setManager,
@@ -189,7 +194,8 @@ public class MCROAISearchManager {
         CompletableFuture[] futures = new CompletableFuture[listSize];
         MetadataFormat metadataFormat = searcher.getMetadataFormat();
         MCRSession mcrSession = MCRSessionMgr.getCurrentSession();
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (ExecutorService executor = Executors.newFixedThreadPool(listRecordsThreads,
+            Thread.ofPlatform().name("MCROAIListRecords-", 0).daemon(true).factory())) {
             for (int i = 0; i < listSize; i++) {
                 Header header = headerList.get(i);
                 int resultIndex = i;
