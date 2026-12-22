@@ -50,6 +50,7 @@ import org.mycore.user.restapi.v2.dto.MCRUpdateUserRequest;
 import org.mycore.user.restapi.v2.dto.MCRUserDetail;
 import org.mycore.user.restapi.v2.dto.MCRUserStandard;
 import org.mycore.user.restapi.v2.dto.MCRUserSummary;
+import org.mycore.user2.MCRRealmFactory;
 import org.mycore.user2.MCRRoleManager;
 import org.mycore.user2.MCRUser;
 import org.mycore.user2.MCRUserManager;
@@ -444,6 +445,39 @@ class MCRUserServiceTest {
 
         assertThrows(MCRUserValidationException.class, () -> userService.createUser(request));
         verifyNoInteractions(userDtoMapper);
+    }
+
+    @Test
+    void createUserShouldRejectIdTooLongForRoleAssignment() {
+        String realmSuffix = "@" + MCRRealmFactory.getLocalRealm().getID();
+        MCRCreateUserRequest request = buildCreateUserRequest("x".repeat(256 - realmSuffix.length()), "secret");
+
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            assertThrows(MCRUserValidationException.class, () -> userService.createUser(request));
+            mgr.verifyNoInteractions();
+        }
+        verifyNoInteractions(userDtoMapper);
+    }
+
+    @Test
+    void updateUserShouldRejectNulInOwner() {
+        MCRUpdateUserRequest request =
+            new MCRUpdateUserRequest(null, null, null, null, false, null, null, "a\u0000b", null);
+
+        try (MockedStatic<MCRUserManager> mgr = mockStatic(MCRUserManager.class)) {
+            assertThrows(MCRUserValidationException.class, () -> userService.updateUser("alice", request));
+            mgr.verifyNoInteractions();
+        }
+        verifyNoInteractions(userDtoMapper);
+    }
+
+    @Test
+    void updateUserShouldRejectNulInRole() {
+        try (MockedStatic<MCRRoleManager> roleManager = mockStatic(MCRRoleManager.class)) {
+            assertUpdateRejected(
+                new MCRUpdateUserRequest(null, null, null, null, false, null, null, null, List.of("a:\u0000")));
+            roleManager.verifyNoInteractions();
+        }
     }
 
     private void assertUpdateRejected(MCRUpdateUserRequest request) {

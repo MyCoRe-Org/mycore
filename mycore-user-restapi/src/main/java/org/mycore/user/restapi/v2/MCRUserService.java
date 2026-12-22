@@ -33,6 +33,7 @@ import org.mycore.user.restapi.v2.dto.MCRUpdateUserRequest;
 import org.mycore.user.restapi.v2.dto.MCRUserDetail;
 import org.mycore.user.restapi.v2.dto.MCRUserStandard;
 import org.mycore.user.restapi.v2.dto.MCRUserSummary;
+import org.mycore.user2.MCRRealmFactory;
 import org.mycore.user2.MCRRole;
 import org.mycore.user2.MCRRoleManager;
 import org.mycore.user2.MCRUser;
@@ -242,7 +243,7 @@ public class MCRUserService {
         if (request.id() == null || request.id().isBlank()) {
             throw new MCRUserValidationException("id is required");
         }
-        validateText("id", request.id(), MAX_TEXT_LENGTH);
+        validateText("id", request.id(), MAX_TEXT_LENGTH - getLocalRealmSuffix().length());
         if (MCRUserManager.exists(request.id())) {
             throw new MCRUserAlreadyExistsException(request.id());
         }
@@ -278,7 +279,12 @@ public class MCRUserService {
         }
     }
 
+    private static String getLocalRealmSuffix() {
+        return "@" + MCRRealmFactory.getLocalRealm().getID();
+    }
+
     private static void validateOwner(String id) {
+        validateText("owner", id, MAX_TEXT_LENGTH);
         if (id != null && !MCRUserManager.exists(id)) {
             throw new MCRUserValidationException("user " + id + " (owner) does not exist");
         }
@@ -292,6 +298,7 @@ public class MCRUserService {
             if (role == null || role.isBlank()) {
                 throw new MCRUserValidationException("role must not be empty");
             }
+            validateText("role", role, MAX_TEXT_LENGTH);
             if (getRole(role) == null) {
                 throw new MCRUserValidationException("role " + role + " does not exist");
             }
