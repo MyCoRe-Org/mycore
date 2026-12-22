@@ -19,7 +19,6 @@
 package org.mycore.user.restapi.v2;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -65,8 +64,8 @@ public class MCRUserDtoMapper {
      * @return the updated {@link MCRUser}
      */
     public MCRUser applyUpdate(MCRUser user, MCRUpdateUserRequest dto, MCRUser owner) {
-        new ArrayList<>(user.getSystemRoleIDs()).forEach(user::unassignRole);
-        new ArrayList<>(user.getExternalRoleIDs()).forEach(user::unassignRole);
+        user.getSystemRoleIDs().clear();
+        user.getExternalRoleIDs().clear();
         user.getAttributes().clear();
         applyCommon(user, dto.name(), dto.email(), dto.passwordHint(), dto.locked(), dto.validUntil(), dto.roles(),
             dto.attributes(), owner);

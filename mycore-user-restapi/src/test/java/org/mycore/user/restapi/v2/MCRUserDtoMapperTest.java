@@ -236,6 +236,22 @@ public class MCRUserDtoMapperTest {
     }
 
     @Test
+    void applyUpdateShouldReplaceRolesThatNoLongerExist() {
+        MCRUser user = new MCRUser("john");
+        user.getSystemRoleIDs().add("removed");
+        user.getExternalRoleIDs().add("project:removed");
+
+        MCRUpdateUserRequest request = new MCRUpdateUserRequest(
+            "John Doe", null, null, null, false, null,
+            Map.of(), null, List.of("admin"));
+
+        MCRUser result = mapper.applyUpdate(user, request, null);
+
+        assertEquals(List.of("admin"), List.copyOf(result.getSystemRoleIDs()));
+        assertTrue(result.getExternalRoleIDs().isEmpty());
+    }
+
+    @Test
     void applyUpdateShouldReplaceAttributes() {
         MCRUser user = buildUser("john");
         user.setUserAttribute("old", "value");
