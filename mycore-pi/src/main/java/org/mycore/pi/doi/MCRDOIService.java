@@ -58,6 +58,7 @@ import org.mycore.datamodel.niofs.MCRContentTypes;
 import org.mycore.datamodel.niofs.MCRPath;
 import org.mycore.pi.MCRPIGenerator;
 import org.mycore.pi.doi.client.datacite.MCRDataciteClient;
+import org.mycore.pi.exceptions.MCRDatacenterRateLimitException;
 import org.mycore.pi.exceptions.MCRPersistentIdentifierException;
 import org.mycore.services.i18n.MCRTranslation;
 import org.xml.sax.SAXException;
@@ -318,6 +319,8 @@ public class MCRDOIService extends MCRDOIBaseService {
 
         try {
             getDataciteClient().deleteMetadata(doi);
+        } catch (MCRDatacenterRateLimitException e) {
+            throw e;
         } catch (MCRPersistentIdentifierException e) {
             LOGGER.error("Error while setting {} inactive! Delete of object should continue!", doi::asString);
         }

@@ -20,6 +20,7 @@ package org.mycore.services.queuedjob;
 
 import java.lang.reflect.Constructor;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -27,7 +28,9 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -62,6 +65,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private static final Logger LOGGER = LogManager.getLogger();
 
+    private static final String PROPERTY_PAUSED_UNTIL = "pausedUntil";
+
     private final MCRJobQueue jobQueue;
 
     private final ThreadPoolExecutor jobExecutor;
@@ -88,7 +93,13 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private final Duration minJobInterval;
 
-    private long nextJobStart = System.nanoTime();
+    private final Duration rateLimitPause;
+
+    private final Duration rateLimitMaxPause;
+
+    private final AtomicLong nextJobStart = new AtomicLong(System.nanoTime());
+
+    private volatile Instant pausedUntil = Instant.MIN;
 
     MCRJobThreadStarter(Class<? extends MCRJobAction> action, MCRJobConfig config, MCRJobQueue jobQueue) {
         this.config = config;
@@ -99,7 +110,7 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         this.jobQueue = jobQueue;
 
         // listen for new jobs
-        listener = new ListenerNotifier();
+        listener = new ListenerNotifier(this::pause);
         jobQueue.addListener(listener);
 
         maxJobThreadCount = config.maxJobThreadCount(action).orElseGet(config::maxJobThreadCount);
@@ -110,6 +121,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             .filter(maxJobs -> maxJobs > 0)
             .map(maxJobs -> config.rateLimitPeriod(action).orElseGet(config::rateLimitPeriod).dividedBy(maxJobs))
             .orElse(Duration.ZERO);
+        rateLimitPause = config.rateLimitPause(action).orElseGet(config::rateLimitPause);
+        rateLimitMaxPause = config.rateLimitMaxPause(action).orElseGet(config::rateLimitMaxPause);
 
         jobExecutor = new ActiveCountingThreadPoolExecutor(maxJobThreadCount, workQueue,
             new JobThreadFactory(getSimpleActionName()), activeThreads, listener);
@@ -120,6 +133,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
         processableCollection.setProperty("maxJobThreadCount", maxJobThreadCount);
         processableCollection.setProperty("timeTillReset", timeTillReset.toString());
         processableCollection.setProperty("minJobInterval", minJobInterval.toString());
+        processableCollection.setProperty("rateLimitPause", rateLimitPause.toString());
+        processableCollection.setProperty("rateLimitMaxPause", rateLimitMaxPause.toString());
         MCRProcessableManager.getInstance().getRegistry().register(processableCollection);
     }
 
@@ -154,7 +169,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
                     if (!scheduleNextJob()) {
                         break;
                     }
-                    nextJobStart = System.nanoTime() + minJobInterval.toNanos();
+                    nextJobStart.accumulateAndGet(System.nanoTime() + minJobInterval.toNanos(),
+                        MCRJobThreadStarter::later);
                 }
                 if (running) {
                     listener.awaitSignal(ONE_MINUTE_IN_NANOS);
@@ -181,12 +197,44 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
      * @return true if the job manager is still running
      */
     private boolean awaitRateLimit() throws InterruptedException {
-        long remaining = nextJobStart - System.nanoTime();
+        long remaining = nextJobStart.get() - System.nanoTime();
         while (running && remaining > 0) {
+            Instant pauseEnd = pausedUntil;
+            if (pauseEnd.isAfter(Instant.now())) {
+                processableCollection.setProperty(PROPERTY_PAUSED_UNTIL, pauseEnd.toString());
+            }
             listener.awaitSignal(remaining);
-            remaining = nextJobStart - System.nanoTime();
+            remaining = nextJobStart.get() - System.nanoTime();
         }
+        processableCollection.setProperty(PROPERTY_PAUSED_UNTIL, null);
         return running;
+    }
+
+    /**
+     * Delays the next job start after a job failed with {@link MCRJobRetryLaterException}, for the configured pause
+     * or the time the remote service asked to wait, whichever is longer. The time the remote service asked to wait is
+     * limited to the configured maximum pause.
+     * @param exception the exception the job failed with
+     */
+    private synchronized void pause(MCRJobRetryLaterException exception) {
+        if (!rateLimitPause.isPositive()) {
+            return;
+        }
+        Duration pause = exception.getRetryAfter()
+            .map(retryAfter -> retryAfter.compareTo(rateLimitMaxPause) > 0 ? rateLimitMaxPause : retryAfter)
+            .filter(retryAfter -> retryAfter.compareTo(rateLimitPause) > 0)
+            .orElse(rateLimitPause);
+        long pauseEnd = System.nanoTime() + pause.toNanos();
+        if (nextJobStart.accumulateAndGet(pauseEnd, MCRJobThreadStarter::later) == pauseEnd) {
+            Instant pauseEndTime = Instant.now().plus(pause);
+            pausedUntil = pauseEndTime;
+            LOGGER.warn("No job of {} is started until {}: {}", action::getName, () -> pauseEndTime,
+                exception::getMessage);
+        }
+    }
+
+    private static long later(long nanoTime, long otherNanoTime) {
+        return otherNanoTime - nanoTime > 0 ? otherNanoTime : nanoTime;
     }
 
     /**
@@ -337,7 +385,13 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
      */
     private static final class ListenerNotifier implements MCRJobQueueEventListener, MCRJobStatusListener {
 
+        private final Consumer<MCRJobRetryLaterException> retryLaterHandler;
+
         private boolean signalled;
+
+        ListenerNotifier(Consumer<MCRJobRetryLaterException> retryLaterHandler) {
+            this.retryLaterHandler = retryLaterHandler;
+        }
 
         /**
          * Wakes up the job manager. A signal that arrives while the manager is scheduling instead of waiting is
@@ -366,6 +420,9 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
         @Override
         public void onError(MCRJob job, Exception e) {
+            if (e instanceof MCRJobRetryLaterException retryLaterException) {
+                retryLaterHandler.accept(retryLaterException);
+            }
             signal();
         }
 

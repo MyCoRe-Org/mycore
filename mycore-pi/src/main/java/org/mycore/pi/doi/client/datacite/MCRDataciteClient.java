@@ -47,6 +47,7 @@ import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
@@ -65,6 +66,7 @@ import org.mycore.pi.doi.MCRDOIParser;
 import org.mycore.pi.doi.MCRDigitalObjectIdentifier;
 import org.mycore.pi.exceptions.MCRDatacenterAuthenticationException;
 import org.mycore.pi.exceptions.MCRDatacenterException;
+import org.mycore.pi.exceptions.MCRDatacenterRateLimitException;
 import org.mycore.pi.exceptions.MCRIdentifierUnresolvableException;
 import org.mycore.pi.exceptions.MCRPersistentIdentifierException;
 import org.mycore.pi.util.MCRResultOrException;
@@ -134,6 +136,14 @@ public class MCRDataciteClient {
         return statusStringBuilder.toString();
     }
 
+    private static MCRDatacenterRateLimitException getRateLimitException(ClassicHttpResponse response) {
+        Header retryAfter = response.getFirstHeader(HttpHeaders.RETRY_AFTER);
+        return new MCRDatacenterRateLimitException("Rate limit of datacenter exceeded: " + response.getCode()
+            + MESSAGE_SEPARATOR + response.getReasonPhrase()
+            + (retryAfter == null ? "" : MESSAGE_SEPARATOR + "Retry-After: " + retryAfter.getValue()),
+            org.mycore.pi.util.MCRHttpUtils.getRetryAfter(response).orElse(null));
+    }
+
     public List<Map.Entry<String, URI>> getMediaList(final MCRDigitalObjectIdentifier doi)
         throws MCRPersistentIdentifierException {
         List<Map.Entry<String, URI>> entries = new ArrayList<>();
@@ -166,6 +176,8 @@ public class MCRDataciteClient {
                         case HttpStatus.SC_NOT_FOUND
                             -> MCRResultOrException.ofException(new MCRIdentifierUnresolvableException(doi.asString(),
                                 doi.asString() + " is not resolvable! " + getStatusString(response)));
+                        case HttpStatus.SC_TOO_MANY_REQUESTS
+                            -> MCRResultOrException.ofException(getRateLimitException(response));
 
                         // datacite says no media attached or doi does not exist (not sure what to do)
                         default -> MCRResultOrException.ofException(new MCRDatacenterException(
@@ -201,6 +213,8 @@ public class MCRDataciteClient {
                         getStatusString(response))); // non-supported mime-type, not allowed URL domain
                     case HttpStatus.SC_UNAUTHORIZED
                         -> MCRResultOrException.ofException(new MCRDatacenterAuthenticationException());
+                    case HttpStatus.SC_TOO_MANY_REQUESTS
+                        -> MCRResultOrException.ofException(getRateLimitException(response));
                     default -> MCRResultOrException.ofException(new MCRDatacenterException(
                         String.format(Locale.ENGLISH, "Datacenter-Error while set media-list for doi: \"%s\" : %s",
                             doi.asString(), getStatusString(response))));
@@ -234,6 +248,8 @@ public class MCRDataciteClient {
                     case HttpStatus.SC_PRECONDITION_FAILED
                         -> MCRResultOrException.ofException(new MCRDatacenterException(String.format(Locale.ENGLISH,
                             "Metadata must be uploaded first! (%s)", getStatusString(response))));
+                    case HttpStatus.SC_TOO_MANY_REQUESTS
+                        -> MCRResultOrException.ofException(getRateLimitException(response));
                     default -> MCRResultOrException.ofException(new MCRDatacenterException(String.format(Locale.ENGLISH,
                         "Datacenter-Error while minting doi: \"%s\" : %s", doi.asString(), getStatusString(response))));
 
@@ -267,6 +283,8 @@ public class MCRDataciteClient {
                             }
                         }
                         case HttpStatus.SC_NO_CONTENT -> MCRResultOrException.ofResult(Collections.emptyList());
+                        case HttpStatus.SC_TOO_MANY_REQUESTS
+                            -> MCRResultOrException.ofException(getRateLimitException(response));
                         default -> MCRResultOrException.ofException(new MCRDatacenterException(
                             String.format(Locale.ENGLISH, "Unknown error while resolving all doi’s \n %d - %s",
                                 response.getCode(), response.getReasonPhrase())));
@@ -311,6 +329,8 @@ public class MCRDataciteClient {
                         -> MCRResultOrException.ofException(new MCRDatacenterException(
                             String.format(Locale.ENGLISH, "Datacenter error while resolving doi: \"%s\" : %s",
                                 doiParam.asString(), getStatusString(response))));
+                    case HttpStatus.SC_TOO_MANY_REQUESTS
+                        -> MCRResultOrException.ofException(getRateLimitException(response));
                     default -> MCRResultOrException.ofException(new MCRDatacenterException(String.format(Locale.ENGLISH,
                         "Unknown error while resolving doi: \"%s\" : %s", doiParam.asString(),
                         getStatusString(response))));
@@ -376,6 +396,8 @@ public class MCRDataciteClient {
                     case HttpStatus.SC_GONE
                         -> MCRResultOrException.ofException(new MCRIdentifierUnresolvableException(doi.asString(),
                             "The identifier " + doi.asString() + " was deleted!"));
+                    case HttpStatus.SC_TOO_MANY_REQUESTS
+                        -> MCRResultOrException.ofException(getRateLimitException(response));
                     default -> MCRResultOrException
                         .ofException(new MCRDatacenterException("Unknown return status: " + getStatusString(response)));
                 };
@@ -431,6 +453,8 @@ public class MCRDataciteClient {
                                 + MESSAGE_SEPARATOR + response.getReasonPhrase() + MESSAGE_SEPARATOR + responseString));
                     case HttpStatus.SC_UNAUTHORIZED -> // no login
                         MCRResultOrException.ofException(new MCRDatacenterAuthenticationException());
+                    case HttpStatus.SC_TOO_MANY_REQUESTS
+                        -> MCRResultOrException.ofException(getRateLimitException(response));
                     default -> MCRResultOrException.ofException(new MCRDatacenterException(
                         "Unknown return status: " + response.getCode() + MESSAGE_SEPARATOR
                             + response.getReasonPhrase() + MESSAGE_SEPARATOR + responseString));
@@ -456,6 +480,7 @@ public class MCRDataciteClient {
                     case HttpStatus.SC_UNAUTHORIZED -> new MCRDatacenterAuthenticationException();
                     case HttpStatus.SC_NOT_FOUND -> new MCRIdentifierUnresolvableException(doi.asString(),
                         doi.asString() + " was not found!");
+                    case HttpStatus.SC_TOO_MANY_REQUESTS -> getRateLimitException(response);
                     default -> new MCRDatacenterException("Unknown return status: "
                         + response.getCode() + MESSAGE_SEPARATOR + response.getReasonPhrase());
                 };
