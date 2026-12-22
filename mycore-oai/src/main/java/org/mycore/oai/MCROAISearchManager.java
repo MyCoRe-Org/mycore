@@ -203,8 +203,8 @@ public class MCROAISearchManager {
                     () -> records[resultIndex] = this.objManager.getRecord(header, metadataFormat), mcrSession);
                 futures[i] = CompletableFuture.runAsync(r, executor);
             }
+            CompletableFuture.allOf(futures).join();
         }
-        CompletableFuture.allOf(futures).join();
         OAIDataList<Record> recordList = new OAIDataList<>();
         recordList.addAll(Arrays.asList(records));
         return recordList;
