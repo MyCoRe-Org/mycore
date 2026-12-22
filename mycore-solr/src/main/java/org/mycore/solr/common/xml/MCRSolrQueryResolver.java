@@ -18,12 +18,15 @@
 
 package org.mycore.solr.common.xml;
 
+import static org.mycore.solr.MCRSolrConstants.SOLR_CONFIG_PREFIX;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -36,6 +39,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.solr.client.solrj.impl.HttpSolrClientBase;
 import org.mycore.common.MCRException;
+import org.mycore.common.config.MCRConfiguration2;
 import org.mycore.common.content.MCRByteContent;
 import org.mycore.services.http.MCRHttpUtils;
 import org.mycore.solr.MCRSolrCore;
@@ -122,6 +126,10 @@ public class MCRSolrQueryResolver implements URIResolver {
                 }
 
                 HttpRequest.Builder solrRequestBuilder = MCRSolrUtils.getRequestBuilder().uri(solrRequestURI);
+                MCRConfiguration2.getInt(SOLR_CONFIG_PREFIX + "SolrClient.SocketTimeout")
+                    .filter(timeout -> timeout > 0)
+                    .map(Duration::ofMillis)
+                    .ifPresent(solrRequestBuilder::timeout);
 
                 MCRSolrAuthenticationManager.obtainInstance()
                     .applyAuthentication(solrRequestBuilder, MCRSolrAuthenticationLevel.SEARCH);
