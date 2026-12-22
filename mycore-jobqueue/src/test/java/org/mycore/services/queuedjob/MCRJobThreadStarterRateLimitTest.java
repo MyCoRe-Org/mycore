@@ -26,6 +26,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -33,6 +37,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mycore.common.MCRTestConfiguration;
 import org.mycore.common.MCRTestProperty;
+import org.mycore.common.processing.MCRProcessable;
+import org.mycore.common.processing.MCRProcessableCollection;
+import org.mycore.common.processing.MCRProcessableCollectionListener;
 import org.mycore.common.processing.impl.MCRCentralProcessableRegistry;
 import org.mycore.services.queuedjob.action.MCRTestJobAction2;
 import org.mycore.services.queuedjob.action.MCRTestJobActionBase;
@@ -127,6 +134,8 @@ public class MCRJobThreadStarterRateLimitTest {
         MCRJobDAOJPAImpl dao = new MCRJobDAOJPAImpl();
         MCRJobQueue queue = new MCRJobQueue(action, config, dao);
         MCRJobThreadStarter starter = new MCRJobThreadStarter(action, config, queue);
+        PausedUntilListener pausedUntilListener = new PausedUntilListener();
+        starter.getProcessableCollection().addListener(pausedUntilListener);
         offerJobs(action, queue, 2);
 
         Thread thread = new Thread(starter);
@@ -146,6 +155,10 @@ public class MCRJobThreadStarterRateLimitTest {
         long interval = finishedJob.getStart().getTime() - failedJob.getStart().getTime();
         assertTrue(interval >= pauseMs,
             "The next job should be started at least " + pauseMs + " ms later, but was " + interval + " ms");
+        assertEquals(2, pausedUntilListener.values.size(), "pausedUntil should be set and removed once");
+        assertTrue(pausedUntilListener.values.get(0).isPresent(), "pausedUntil should be set during the pause");
+        assertTrue(pausedUntilListener.values.get(1).isEmpty(), "pausedUntil should be removed after the pause");
+        assertEquals(Set.of(thread), pausedUntilListener.threads, "Only the job manager should change pausedUntil");
         return interval;
     }
 
@@ -202,6 +215,29 @@ public class MCRJobThreadStarterRateLimitTest {
         return dao.getJobs(action, null, null, null, null).stream()
             .filter(job -> job.getStatus() == MCRJobStatus.FINISHED)
             .toList();
+    }
+
+    private static final class PausedUntilListener implements MCRProcessableCollectionListener {
+
+        private final List<Optional<Object>> values = new CopyOnWriteArrayList<>();
+
+        private final Set<Thread> threads = ConcurrentHashMap.newKeySet();
+
+        @Override
+        public void onAdd(MCRProcessableCollection source, MCRProcessable processable) {
+        }
+
+        @Override
+        public void onRemove(MCRProcessableCollection source, MCRProcessable processable) {
+        }
+
+        @Override
+        public void onPropertyChange(MCRProcessableCollection source, String name, Object oldValue, Object newValue) {
+            if (name.equals("pausedUntil")) {
+                values.add(Optional.ofNullable(newValue));
+                threads.add(Thread.currentThread());
+            }
+        }
     }
 
     public static class SlowJobAction extends MCRTestJobActionBase {

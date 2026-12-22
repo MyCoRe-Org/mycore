@@ -65,6 +65,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
 
     private static final Logger LOGGER = LogManager.getLogger();
 
+    private static final String PROPERTY_PAUSED_UNTIL = "pausedUntil";
+
     private final MCRJobQueue jobQueue;
 
     private final ThreadPoolExecutor jobExecutor;
@@ -96,6 +98,8 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
     private final Duration rateLimitMaxPause;
 
     private final AtomicLong nextJobStart = new AtomicLong(System.nanoTime());
+
+    private volatile Instant pausedUntil = Instant.MIN;
 
     MCRJobThreadStarter(Class<? extends MCRJobAction> action, MCRJobConfig config, MCRJobQueue jobQueue) {
         this.config = config;
@@ -195,9 +199,14 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
     private boolean awaitRateLimit() throws InterruptedException {
         long remaining = nextJobStart.get() - System.nanoTime();
         while (running && remaining > 0) {
+            Instant pauseEnd = pausedUntil;
+            if (pauseEnd.isAfter(Instant.now())) {
+                processableCollection.setProperty(PROPERTY_PAUSED_UNTIL, pauseEnd.toString());
+            }
             listener.awaitSignal(remaining);
             remaining = nextJobStart.get() - System.nanoTime();
         }
+        processableCollection.setProperty(PROPERTY_PAUSED_UNTIL, null);
         return running;
     }
 
@@ -207,7 +216,7 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
      * limited to the configured maximum pause.
      * @param exception the exception the job failed with
      */
-    private void pause(MCRJobRetryLaterException exception) {
+    private synchronized void pause(MCRJobRetryLaterException exception) {
         if (!rateLimitPause.isPositive()) {
             return;
         }
@@ -217,9 +226,9 @@ public class MCRJobThreadStarter implements Runnable, Closeable {
             .orElse(rateLimitPause);
         long pauseEnd = System.nanoTime() + pause.toNanos();
         if (nextJobStart.accumulateAndGet(pauseEnd, MCRJobThreadStarter::later) == pauseEnd) {
-            Instant pausedUntil = Instant.now().plus(pause);
-            processableCollection.setProperty("pausedUntil", pausedUntil.toString());
-            LOGGER.warn("No job of {} is started until {}: {}", action::getName, () -> pausedUntil,
+            Instant pauseEndTime = Instant.now().plus(pause);
+            pausedUntil = pauseEndTime;
+            LOGGER.warn("No job of {} is started until {}: {}", action::getName, () -> pauseEndTime,
                 exception::getMessage);
         }
     }
